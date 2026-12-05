@@ -1,0 +1,6 @@
+fastapi[standard]
+PyMySQL[rsa]
+numpy
+requests
+python-dotenv
+pytest
