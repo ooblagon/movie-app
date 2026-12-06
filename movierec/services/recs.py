@@ -1,4 +1,4 @@
-"""Use cases 2-4: recommendations, dismissing them, and upcoming releases.
+"""Use cases 2-4: recommendations, dismissing them, and personalized upcoming releases.
 
 The engine does the scoring; this module feeds it the user's data and saves each run.
 STUB: user data and runs live in fake_data; the docstrings say what the SQL should do.
@@ -6,6 +6,7 @@ STUB: user data and runs live in fake_data; the docstrings say what the SQL shou
 from datetime import datetime
 
 from movierec import engine
+from movierec.services import catalog as catalog_service
 from movierec.services import fake_data as fake
 from movierec.services import prefs
 
@@ -21,22 +22,32 @@ def catalog(conn):
 
 
 def latest(conn, user_id):
-    """SQL: the user's newest 'for_you' run with its non-dismissed recommendation rows, ordered by taste_no, rank.
+    """SQL: the user's newest run with its non-dismissed recommendation rows, ordered by taste_no, rank.
     No run yet: generate one."""
-    runs = [r for r in fake.runs if r["user_id"] == user_id and r["kind"] == "for_you"]
+    runs = [r for r in fake.runs if r["user_id"] == user_id]
     return _render(runs[-1], user_id) if runs else generate(conn, user_id)
 
 
-def generate(conn, user_id):
-    result = engine.recommend(catalog(conn), _user_input(conn, user_id))
-    return _render(_save_run(conn, user_id, "for_you", result), user_id)
+def generate(conn, user_id, genre=None, country=None, min_rating=None, year=None):
+    """A fresh, saved run. The optional filters narrow the candidates; country and min_rating replace the user's
+    saved preference for this run."""
+    user = _user_input(conn, user_id)
+    if genre is not None:
+        user.genre_id = catalog_service.genre_ids(conn, [genre])[0]
+    if country is not None:
+        user.countries = [country]
+    if min_rating is not None:
+        user.min_rating = min_rating
+    user.year = year
+    result = engine.recommend(catalog(conn), user)
+    return _render(_save_run(conn, user_id, result), user_id)
 
 
 def upcoming(conn, user_id, limit):
-    """Unreleased movies picked by the engine from the user's tastes, soonest first."""
+    """Unreleased movies picked by the engine from the user's tastes, soonest first. Computed on every call and
+    never saved (it takes milliseconds), so page views don't add rows."""
     result = engine.recommend(catalog(conn), _user_input(conn, user_id), upcoming=True, slots=limit)
-    run = _save_run(conn, user_id, "upcoming", result)
-    cards = [m for t in _render(run, user_id)["tastes"] for m in t["movies"]]
+    cards = [fake.card(mid, user_id) for t in result["tastes"] for mid, _ in t["picks"]]
     return sorted(cards, key=lambda m: (m["release_date"], m["movie_id"]))
 
 
@@ -48,12 +59,12 @@ def dismiss(conn, user_id, movie_id):
 
 
 def _user_input(conn, user_id):
-    """SQL: the user's ratings (movie_id, stars), unrated watchlist ids, dismissed movie ids across all their runs,
-    and their preferences."""
+    """SQL: the user's ratings (movie_id, rating), saved movie ids, dismissed movie ids across all their runs, and
+    their preferences."""
     p = prefs.get(conn, user_id)
     return engine.UserInput(
-        ratings={mid: r["stars"] for (uid, mid), r in fake.ratings.items() if uid == user_id},
-        watchlist={mid for uid, mid in fake.watchlist if uid == user_id},
+        ratings={mid: r["rating"] for (uid, mid), r in fake.ratings.items() if uid == user_id},
+        saved={mid for uid, mid in fake.saved if uid == user_id},
         favorite_genres=p["genre_ids"],
         dismissed={mid for uid, mid in fake.dismissed if uid == user_id},
         min_rating=p["min_rating"],
@@ -61,12 +72,12 @@ def _user_input(conn, user_id):
     )
 
 
-def _save_run(conn, user_id, kind, result):
-    """SQL, one transaction: INSERT the recommendation_run (user_id, kind, created_at, params as JSON), then
-    executemany the recommendation rows (run_id, movie_id, rank, score, taste_no); commit. Labels and `because`
-    can be stored too or recomputed on read: a schema decision for the team."""
+def _save_run(conn, user_id, result):
+    """SQL, one transaction: INSERT the recommendation_run (user_id, created_at, params as JSON), then executemany
+    the recommendation rows (run_id, movie_id, rank, score, taste_no); commit. Labels and `because` can be stored
+    too or recomputed on read: a schema decision for the team."""
     run = {
-        "run_id": len(fake.runs) + 1, "user_id": user_id, "kind": kind,
+        "run_id": len(fake.runs) + 1, "user_id": user_id,
         "created_at": datetime.now().replace(microsecond=0), "params": result["params"],
         "tastes": [{"taste_no": t["taste_no"], "label": t["label"],
                     "because": [fake.MOVIES[mid]["title"] for mid in t["because"]],

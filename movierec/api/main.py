@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 
 from movierec import config, db
 from movierec.api import catalog, recs, users
-from movierec.services import NotFound
+from movierec.services import ServiceError
 from movierec.services import recs as services_recs
 
 log = logging.getLogger(__name__)
@@ -29,19 +29,18 @@ async def lifespan(app):
 
 app = FastAPI(title="Movie Recommender API", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-app.include_router(catalog.router)
-app.include_router(users.router)
-app.include_router(recs.router)
+for module in (catalog, users, recs):
+    app.include_router(module.router, prefix="/api")
 
 
-@app.get("/health")
+@app.get("/api/health")
 def health():
     return {"api": "ok", "db": db.ping()}
 
 
-@app.exception_handler(NotFound)
-def not_found(request, exc):
-    return JSONResponse({"detail": str(exc)}, status_code=404)
+@app.exception_handler(ServiceError)
+def service_error(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
 
 MYSQL_ERRORS = {  # MySQL error number -> (HTTP status, message)

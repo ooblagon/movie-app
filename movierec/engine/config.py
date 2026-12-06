@@ -13,6 +13,6 @@ class EngineConfig:
     lam: float = 0.15                # quality weight
     M: float | None = None           # votes for full credibility; None = 80th percentile of vote_count
     min_votes: int = 20
-    watchlist_weight: float = 0.5
+    saved_weight: float = 0.5        # a saved, unrated movie
     pref_weight: float = 1.5         # each favorite genre...
     pref_until_ratings: int = 10     # ...counts only while the user has fewer ratings than this

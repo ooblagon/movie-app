@@ -82,14 +82,14 @@ def test_dislikes_push_similar_movies_down():
 
 
 def test_rated_saved_dismissed_never_recommended_and_no_duplicates():
-    user = UserInput(ratings=HORROR_FANS | {11: 2, 12: 3}, watchlist={13, 14}, dismissed={15, 16})
+    user = UserInput(ratings=HORROR_FANS | {11: 2, 12: 3}, saved={13, 14}, dismissed={15, 16})
     result = picks(recommend(CAT, user))
-    assert not set(result) & (set(user.ratings) | user.watchlist | user.dismissed)
+    assert not set(result) & (set(user.ratings) | user.saved | user.dismissed)
     assert len(result) == len(set(result))
 
 
 def test_deterministic():
-    user = UserInput(ratings=HORROR_FANS | ROMANCE_FANS | {100: 1}, watchlist={200}, favorite_genres=[WAR])
+    user = UserInput(ratings=HORROR_FANS | ROMANCE_FANS | {100: 1}, saved={200}, favorite_genres=[WAR])
     assert recommend(CAT, user) == recommend(CAT, user)
 
 
@@ -163,7 +163,7 @@ def big_catalog():
 
 
 def test_full_run_under_100ms(big_catalog):
-    user = UserInput(ratings={i: 5 if i % 3 else 1 for i in range(1, 40)}, watchlist=set(range(40, 50)),
+    user = UserInput(ratings={i: 5 if i % 3 else 1 for i in range(1, 40)}, saved=set(range(40, 50)),
                      favorite_genres=[HORROR, ROMANCE], countries=["US"])
     recommend(big_catalog, user)  # warm-up
     best = min(_timed(lambda: recommend(big_catalog, user)) for _ in range(3))

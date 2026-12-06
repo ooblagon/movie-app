@@ -12,11 +12,13 @@ from movierec.engine.config import EngineConfig
 class UserInput:
     """Everything the engine needs to know about one user, read from the database by the service."""
     ratings: dict[int, int] = field(default_factory=dict)   # movie_id -> stars (1-5)
-    watchlist: set[int] = field(default_factory=set)
+    saved: set[int] = field(default_factory=set)
     favorite_genres: list[int] = field(default_factory=list)
     dismissed: set[int] = field(default_factory=set)        # across all of the user's runs
     min_rating: float | None = None
     countries: list[str] = field(default_factory=list)
+    genre_id: int | None = None                             # only movies with this genre
+    year: int | None = None                                 # only movies released this year
 
 
 def recommend(cat, user, cfg=EngineConfig(), upcoming=False, slots=None, today=None):
@@ -69,10 +71,10 @@ def recommend(cat, user, cfg=EngineConfig(), upcoming=False, slots=None, today=N
 
 
 def user_signals(cat, user, cfg):
-    """[(key, unit_vector, weight)] with key ("m", movie_id) or ("g", genre_id). A rating overrides the watchlist."""
+    """[(key, unit_vector, weight)] with key ("m", movie_id) or ("g", genre_id). A rating overrides saving."""
     weights = {("m", m): (stars - 3) / 2 for m, stars in user.ratings.items()}
-    for m in user.watchlist:
-        weights.setdefault(("m", m), cfg.watchlist_weight)
+    for m in user.saved:
+        weights.setdefault(("m", m), cfg.saved_weight)
     signals = []
     for key, w in weights.items():
         rows = cat.rows([key[1]])
@@ -140,11 +142,16 @@ def candidates(cat, user, cfg, upcoming, today):
         mask &= cat.vote_count >= cfg.min_votes
         if user.min_rating is not None:
             mask &= cat.vote_average >= user.min_rating
+    if user.genre_id is not None:
+        mask &= (cat.X[:, cat.genre_ids == user.genre_id] > 0).any(axis=1)
+    if user.year is not None:
+        mask &= (cat.release_day >= date(user.year, 1, 1).toordinal()) & \
+                (cat.release_day <= date(user.year, 12, 31).toordinal())
     if user.countries:
         in_countries = np.zeros_like(mask)
         in_countries[cat.country_row[np.isin(cat.country_code, list(user.countries))]] = True
         mask &= in_countries
-    mask[cat.rows(set(user.ratings) | user.watchlist | user.dismissed)] = False
+    mask[cat.rows(set(user.ratings) | user.saved | user.dismissed)] = False
     return mask
 
 

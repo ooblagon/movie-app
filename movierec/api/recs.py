@@ -1,21 +1,29 @@
-"""Recommendations, dismissing them, and upcoming releases (use cases 2-4)."""
+"""Recommendations, dismissing them, and personalized upcoming releases (use cases 2-4)."""
 from fastapi import APIRouter, Query
 
 from movierec.api.deps import DB, UserId
-from movierec.api.models import MovieCard, Recommendations
+from movierec.api.models import Movie, Recommendations
 from movierec.services import recs
 
 router = APIRouter(tags=["recommendations"])
 
+Country = Query(None, pattern="^[A-Z]{2}$")
+MinRating = Query(None, ge=0, le=10)
+
 
 @router.get("/users/{user_id}/recommendations", response_model=Recommendations)
-def latest_recommendations(user_id: UserId, conn: DB):
-    return recs.latest(conn, user_id)
+def recommendations(user_id: UserId, conn: DB, genre: str | None = None, country: str | None = Country,
+                    min_rating: float | None = MinRating, year: int | None = None):
+    """The latest run (made if there is none). Any filter makes a fresh run instead."""
+    if genre is None and country is None and min_rating is None and year is None:
+        return recs.latest(conn, user_id)
+    return recs.generate(conn, user_id, genre, country, min_rating, year)
 
 
 @router.post("/users/{user_id}/recommendations", response_model=Recommendations)
-def new_recommendations(user_id: UserId, conn: DB):
-    return recs.generate(conn, user_id)
+def new_recommendations(user_id: UserId, conn: DB, genre: str | None = None, country: str | None = Country,
+                        min_rating: float | None = MinRating, year: int | None = None):
+    return recs.generate(conn, user_id, genre, country, min_rating, year)
 
 
 @router.post("/users/{user_id}/recommendations/{movie_id}/dismiss", status_code=204)
@@ -23,6 +31,6 @@ def dismiss(user_id: UserId, movie_id: int, conn: DB):
     recs.dismiss(conn, user_id, movie_id)
 
 
-@router.get("/users/{user_id}/upcoming", response_model=list[MovieCard])
+@router.get("/users/{user_id}/upcoming", response_model=list[Movie])
 def upcoming(user_id: UserId, conn: DB, limit: int = Query(20, ge=1, le=50)):
     return recs.upcoming(conn, user_id, limit)
