@@ -1,0 +1,415 @@
+{
+  "generated_at": "2026-12-06",
+  "movies": {
+    "1": {
+      "tmdb_id": 693134,
+      "title": "Dune: Part Two",
+      "release_date": "2024-03-01",
+      "runtime_min": 167,
+      "genres": [
+        "Sci-fi",
+        "Adventure"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "Follow the mythic journey of Paul Atreides as he unites with Chani and the Fremen while on a path of revenge against the conspirators who destroyed his family. Facing a choice between the love of his life and the fate of the known universe, Paul endeavors to prevent a terrible future only he can foresee.",
+      "poster_path": "/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg",
+      "backdrop_path": "/eZ239CUp1d6OryZEBPnO2n87gMG.jpg",
+      "logo_path": "/hWLa38bScpzdocm0ZTyywDbwV45.png",
+      "video_key": "WXFHNM-RuG8"
+    },
+    "2": {
+      "tmdb_id": 872585,
+      "title": "Oppenheimer",
+      "release_date": "2023-07-21",
+      "runtime_min": 181,
+      "genres": [
+        "Drama",
+        "History",
+        "War"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "The story of J. Robert Oppenheimer's role in the development of the atomic bomb during World War II.",
+      "poster_path": "/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg",
+      "backdrop_path": "/neeNHeXjMF5fXoCJRsOmkNGC7q.jpg",
+      "logo_path": "/b07VisHvZb0WzUpA8VB77wfMXwg.png",
+      "video_key": "sOsIKu2VAkM"
+    },
+    "3": {
+      "tmdb_id": 346698,
+      "title": "Barbie",
+      "release_date": "2023-07-21",
+      "runtime_min": 114,
+      "genres": [
+        "Comedy",
+        "Adventure",
+        "Fantasy"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "Barbie and Ken are having the time of their lives in the colorful and seemingly perfect world of Barbie Land. However, when they get a chance to go to the real world, they soon discover the joys and perils of living among humans.",
+      "poster_path": "/iuFNMS8U5cb6xfzi51Dbkovj7vM.jpg",
+      "backdrop_path": "/1esAE8sLJRWWFsLLeh5r3g2WanI.jpg",
+      "logo_path": "/nsMnkuWIZCBxkBLPi0ZXuRloYL2.png",
+      "video_key": "ijjz89vLvwU"
+    },
+    "4": {
+      "tmdb_id": 666277,
+      "title": "Past Lives",
+      "release_date": "2023-06-02",
+      "runtime_min": 106,
+      "genres": [
+        "Drama",
+        "Romance"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "After decades apart, childhood friends Nora and Hae Sung are reunited in New York for one fateful weekend as they confront notions of destiny, love, and the choices that make a life.",
+      "poster_path": "/k3waqVXSnvCZWfJYNtdamTgTtTA.jpg",
+      "backdrop_path": "/7HR38hMBl23lf38MAN63y4pKsHz.jpg",
+      "logo_path": "/jzdqCuDygikoTJfYdRRTJp0xYsd.png",
+      "video_key": "Ztz4e9Wrf-E"
+    },
+    "5": {
+      "tmdb_id": 569094,
+      "title": "Spider-Man: Across the Spider-Verse",
+      "release_date": "2023-06-02",
+      "runtime_min": 140,
+      "genres": [
+        "Animation",
+        "Action",
+        "Adventure"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "After reuniting with Gwen Stacy, Brooklyn’s full-time, friendly neighborhood Spider-Man is catapulted across the Multiverse, where he encounters the Spider Society, a team of Spider-People charged with protecting the Multiverse's very existence. But when the heroes clash on how to handle a new threat, Miles finds himself pitted against the other Spiders and must set out on his own to save those he loves most.",
+      "poster_path": "/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg",
+      "backdrop_path": "/kVd3a9YeLGkoeR50jGEXM6EqseS.jpg",
+      "logo_path": "/cmE0j3mQQe6xrzLryxGF9rF2KC8.png",
+      "video_key": "MokxwHbscQ8"
+    },
+    "6": {
+      "tmdb_id": 496243,
+      "title": "Parasite",
+      "release_date": "2019-10-11",
+      "runtime_min": 133,
+      "genres": [
+        "Comedy",
+        "Thriller",
+        "Drama"
+      ],
+      "countries": [
+        "South Korea"
+      ],
+      "overview": "All unemployed, Ki-taek's family takes peculiar interest in the wealthy and glamorous Parks for their livelihood until they get entangled in an unexpected incident.",
+      "poster_path": "/7IiTTgloJzvGI1TAYymCfbfl3vT.jpg",
+      "backdrop_path": "/hiKmpZMGZsrkA3cdce8a7Dpos1j.jpg",
+      "logo_path": "/eEGZWCv0OYbMLCaNsDl1cgrvnWR.png",
+      "video_key": "ZNFdGfouBh0"
+    },
+    "7": {
+      "tmdb_id": 545611,
+      "title": "Everything Everywhere All at Once",
+      "release_date": "2022-03-25",
+      "runtime_min": 140,
+      "genres": [
+        "Action",
+        "Adventure",
+        "Sci-fi"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "An aging Chinese immigrant is swept up in an insane adventure, where she alone can save what's important to her by connecting with the lives she could have led in other universes.",
+      "poster_path": "/u68AjlvlutfEIcpmbYpKcdi09ut.jpg",
+      "backdrop_path": "/fIwiFha3WPu5nHkBeMQ4GzEk0Hv.jpg",
+      "logo_path": "/6rpxXCCaVtj5u4dWANfdRoVgDQV.png",
+      "video_key": "osBAPfCAPT8"
+    },
+    "8": {
+      "tmdb_id": 840430,
+      "title": "The Holdovers",
+      "release_date": "2023-10-27",
+      "runtime_min": 133,
+      "genres": [
+        "Drama",
+        "Comedy"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "A curmudgeonly instructor at a New England prep school is forced to remain on campus during Christmas break to babysit the handful of students with nowhere to go. Eventually, he forms an unlikely bond with one of them — a damaged, brainy troublemaker — and with the school’s head cook, who has just lost a son in Vietnam.",
+      "poster_path": "/VHSzNBTwxV8vh7wylo7O9CLdac.jpg",
+      "backdrop_path": "/57fhbxl9is7W7ur5v6UuvlNsoSg.jpg",
+      "logo_path": "/7Sp1U31Q9UUnoWBKnM7R67nEjs6.png",
+      "video_key": "wN9Lx3AiQ-c"
+    },
+    "9": {
+      "tmdb_id": 940721,
+      "title": "Godzilla Minus One",
+      "release_date": "2023-12-01",
+      "runtime_min": 125,
+      "genres": [
+        "Sci-fi",
+        "Horror",
+        "Action"
+      ],
+      "countries": [
+        "Japan"
+      ],
+      "overview": "In postwar Japan, Godzilla brings new devastation to an already scorched landscape. With no military intervention or government help in sight, the survivors must join together in the face of despair and fight back against an unrelenting horror.",
+      "poster_path": "/2E2WTX0TJEflAged6kzErwqX1kt.jpg",
+      "backdrop_path": "/oHBhHoNe59VH6bUMazDtJmWOFSS.jpg",
+      "logo_path": "/9Y0clwfVxHg3Z96tK0xEY2e8uRz.png",
+      "video_key": "r7DqccP1Q_4"
+    },
+    "10": {
+      "tmdb_id": 915935,
+      "title": "Anatomy of a Fall",
+      "release_date": "2023-10-13",
+      "runtime_min": 151,
+      "genres": [
+        "Thriller",
+        "Mystery",
+        "Crime"
+      ],
+      "countries": [
+        "France"
+      ],
+      "overview": "A woman is suspected of her husband's murder, and their blind son faces a moral dilemma as the sole witness.",
+      "poster_path": "/1ho0d4LNZw3Y0voeKmSvPSgJOJ2.jpg",
+      "backdrop_path": "/lDVl2jf6VB8ODl1olZ6FLvOV1gX.jpg",
+      "logo_path": "/fDgEeNkyUPBGzovS98t899SIdhN.png",
+      "video_key": "_4tp7QLgUZ0"
+    },
+    "11": {
+      "tmdb_id": 1008042,
+      "title": "Talk to Me",
+      "release_date": "2023-07-28",
+      "runtime_min": 95,
+      "genres": [
+        "Horror"
+      ],
+      "countries": [
+        "Australia"
+      ],
+      "overview": "When a group of friends discover how to conjure spirits using an embalmed hand, they become hooked on the new thrill, until one of them goes too far and unleashes terrifying supernatural forces.",
+      "poster_path": "/kdPMUMJzyYAc4roD52qavX0nLIC.jpg",
+      "backdrop_path": "/46Os8U0DEPmI0OnvKDxucl6SLVZ.jpg",
+      "logo_path": "/xkPlchCzDO8waiKhr9hesu6k9YQ.png",
+      "video_key": "x_TSgCjSoOQ"
+    },
+    "12": {
+      "tmdb_id": 603692,
+      "title": "John Wick: Chapter 4",
+      "release_date": "2023-03-24",
+      "runtime_min": 170,
+      "genres": [
+        "Action",
+        "Thriller",
+        "Crime"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "With the price on his head ever increasing, John Wick uncovers a path to defeating The High Table. But before he can earn his freedom, Wick must face off against a new enemy with powerful alliances across the globe and forces that turn old friends into foes.",
+      "poster_path": "/vZloFAK7NmvMGKE7VkF5UHaz0I.jpg",
+      "backdrop_path": "/7I6VUdPj6tQECNHdviJkUHD2u89.jpg",
+      "logo_path": "/24dIhRKjLnYRanA2Mo0ycZfObUp.png",
+      "video_key": "qEVUtrk8_B4"
+    },
+    "13": {
+      "tmdb_id": 508883,
+      "title": "The Boy and the Heron",
+      "release_date": "2023-12-08",
+      "runtime_min": 124,
+      "genres": [
+        "Animation",
+        "Fantasy",
+        "Drama"
+      ],
+      "countries": [
+        "Japan"
+      ],
+      "overview": "While the Second World War rages, the teenage Mahito, haunted by his mother's tragic death, is relocated from Tokyo to the serene rural home of his new stepmother Natsuko, a woman who bears a striking resemblance to the boy's mother.  As he tries to adjust, this strange new world grows even stranger following the appearance of a persistent gray heron, who perplexes and bedevils Mahito, dubbing him the \"long-awaited one.\"",
+      "poster_path": "/4GKye5dR4uJyYbcyTveSue1gATD.jpg",
+      "backdrop_path": "/75nSb1fbWooipwcSU5bUttiOriI.jpg",
+      "logo_path": "/3Fee44nFACylWN35FYhp2fPydGl.png",
+      "video_key": "YU5eVD0J3_A"
+    },
+    "14": {
+      "tmdb_id": 792307,
+      "title": "Poor Things",
+      "release_date": "2023-12-08",
+      "runtime_min": 141,
+      "genres": [
+        "Sci-fi",
+        "Romance",
+        "Comedy"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "Brought back to life by an unorthodox scientist, a young woman runs off with a lawyer on a whirlwind adventure across the continents. Free from the prejudices of her times, she grows steadfast in her purpose to stand for equality and liberation.",
+      "poster_path": "/kCGlIMHnOm8JPXq3rXM6c5wMxcT.jpg",
+      "backdrop_path": "/zh6IdheEYinU4TPtorWsjx6qPQE.jpg",
+      "logo_path": "/jrOkl4kulRFFn39pmxs066p5vSA.png",
+      "video_key": "0H-u_MFnK5E"
+    },
+    "15": {
+      "tmdb_id": 546554,
+      "title": "Knives Out",
+      "release_date": "2019-11-27",
+      "runtime_min": 131,
+      "genres": [
+        "Comedy",
+        "Crime",
+        "Mystery"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "When renowned crime novelist Harlan Thrombey is found dead at his estate just after his 85th birthday, the inquisitive and debonair Detective Benoit Blanc is mysteriously enlisted to investigate. From Harlan's dysfunctional family to his devoted staff, Blanc sifts through a web of red herrings and self-serving lies to uncover the truth behind Harlan's untimely death.",
+      "poster_path": "/pThyQovXQrw2m0s9x82twj48Jq4.jpg",
+      "backdrop_path": "/4HWAQu28e2yaWrtupFPGFkdNU7V.jpg",
+      "logo_path": "/aYKRKkxwkHTP3sGHp8E5tnNHhvy.png",
+      "video_key": "Y59p_5p4wMg"
+    },
+    "16": {
+      "tmdb_id": 419430,
+      "title": "Get Out",
+      "release_date": "2017-02-24",
+      "runtime_min": 104,
+      "genres": [
+        "Mystery",
+        "Thriller",
+        "Horror"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "Chris and his girlfriend Rose go upstate to visit her parents for the weekend. At first, Chris reads the family's overly accommodating behavior as nervous attempts to deal with their daughter's interracial relationship, but as the weekend progresses, a series of increasingly disturbing discoveries lead him to a truth that he never could have imagined.",
+      "poster_path": "/tFXcEccSQMf3lfhfXKSU9iRBpa3.jpg",
+      "backdrop_path": "/bBQHALHRAaaORlPNXv7fNcRXYdx.jpg",
+      "logo_path": "/dJ3LNGrU9Mav7xkpcQb8N53ggWY.png",
+      "video_key": "-LRimMfbrjs"
+    },
+    "17": {
+      "tmdb_id": 1003596,
+      "title": "Avengers: Doomsday",
+      "release_date": "2026-12-18",
+      "runtime_min": 152,
+      "genres": [
+        "Sci-fi",
+        "Action",
+        "Adventure"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "Beloved heroes from three distinct universes are set on a deadly collision course and face an existential threat unlike anything they've ever encountered.",
+      "poster_path": "/jzPwsojjFStf5lR5Nm07w2hH56G.jpg",
+      "backdrop_path": "/rObL4of4eFA8yWaN9pRFo9aOVNi.jpg",
+      "logo_path": "/ggTGX5lMwzoSbm2WmlAFBK0EQdO.png",
+      "video_key": "irVNGjRFZGk"
+    },
+    "18": {
+      "tmdb_id": 1170608,
+      "title": "Dune: Part Three",
+      "release_date": "2026-12-18",
+      "runtime_min": 151,
+      "genres": [
+        "Sci-fi",
+        "Adventure"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "Nearly two decades after he seized control of the Imperium, Paul Atreides is now a ruthless Emperor, and must face the consequences of his reign as old allies return, terrifying new threats emerge, and betrayal lurks in every shadow. Haunted by visions of Imperial collapse and the reappearance of his long-lost love, Paul is drawn into a sweeping conspiracy, with Chani at the heart of its unfolding mystery. As enemies close in, Paul must confront the true cost of power and the fate of those he loves the most.",
+      "poster_path": "/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg",
+      "backdrop_path": "/Ab0xvjvnZIbqKUItfX08jf1qH17.jpg",
+      "logo_path": "/oMAcqZReIpMm5SIH02bNuIdyIU0.png",
+      "video_key": "NdvqHc56lE0"
+    },
+    "19": {
+      "tmdb_id": 1260649,
+      "title": "Jumanji: Open World",
+      "release_date": "2026-12-25",
+      "runtime_min": 121,
+      "genres": [
+        "Adventure",
+        "Comedy",
+        "Fantasy"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "Our heroes have escaped the ever-changing jungles of Jumanji before, but this time, the game comes home—as Jumanji breaks free of its console, unleashing its chaos into our world.",
+      "poster_path": "/ntjF2gemedf3ZcWzARGt6cuZlnJ.jpg",
+      "backdrop_path": "/vaYfhMuwFwsMqyMnu9amtS9hUHE.jpg",
+      "logo_path": "/pWMpuKC4ia1WA8F9ilHZuLKYGGi.png",
+      "video_key": "zhApeaHMvfs"
+    },
+    "20": {
+      "tmdb_id": 1300926,
+      "title": "The Angry Birds Movie 3",
+      "release_date": "2026-12-23",
+      "runtime_min": 96,
+      "genres": [
+        "Adventure",
+        "Animation",
+        "Comedy"
+      ],
+      "countries": [
+        "Finland",
+        "United States"
+      ],
+      "overview": "Red faces his greatest challenge yet—surviving fatherhood… while saving the world.",
+      "poster_path": "/xyml31x5gu23tOMIFJ43XO4aTD6.jpg",
+      "backdrop_path": "/ieAytQ8YcWEZGQpbBy7vHVddwd.jpg",
+      "logo_path": "/1FDmyXwIsUoHCqdBP0WJTUIeOce.png",
+      "video_key": "a9DB_aUMzME"
+    },
+    "21": {
+      "tmdb_id": 1421903,
+      "title": "Werwulf",
+      "release_date": "2026-12-25",
+      "runtime_min": null,
+      "genres": [
+        "Horror",
+        "Fantasy"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "A harrowing tale of devotion, damnation and the devil within.",
+      "poster_path": "/imnkSt4PSQpxIuyiRpJCiLk3SZz.jpg",
+      "backdrop_path": "/jmW9NkzbpI9vhyxJU2x644Nj7VU.jpg",
+      "logo_path": "/13XggQXaJidSpkhPIjBZfRKPKu.png",
+      "video_key": "cmjpadVj-Vk"
+    },
+    "22": {
+      "tmdb_id": 1372443,
+      "title": "Mr. Irrelevant",
+      "release_date": "2026-12-25",
+      "runtime_min": 125,
+      "genres": [
+        "Drama"
+      ],
+      "countries": [
+        "United States"
+      ],
+      "overview": "The last player selected in the 1983 NFL draft by the New York Giants, underdog John Tuggle defies expectations on and off the field for head coach Bill Parcells, his newfound love, and his team, proving that remarkable hope and perseverance can transcend even the greatest challenges.",
+      "poster_path": "/v9xESDLVKXw9CqzbzA7MNWs1ROT.jpg",
+      "backdrop_path": "/xhQsgJwT9vSLsqNWQCqKEgx6A1G.jpg",
+      "logo_path": "/bN33Z6PIyEMgKLqbaXWH91rlwT9.png",
+      "video_key": "cwVE1qf6Ixs"
+    }
+  }
+}

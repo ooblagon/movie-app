@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+/* "mouse:" = a computer: at least 640px wide with a real pointer that can hover.
+   Everything else (phones, tablets, narrow windows) gets the touch layout with the bottom tab bar. */
+@custom-variant mouse (@media (min-width: 40rem) and (hover: hover) and (pointer: fine));
+
+@theme {
+  --color-background: #0b0b0f;
+  --color-surface: #16161d;
+  --color-surface-2: #1f1f28;
+  --color-foreground: #f2f2f4;
+  --color-muted: #9a9aa6;
+  --color-star: #f5b301;
+  --font-sans: var(--font-geist-sans);
+
+  /* Slow push-in on a still image (hover card while its clip loads), like Netflix's stills. */
+  --animate-ken-burns: ken-burns 12s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+  @keyframes ken-burns {
+    from {
+      transform: scale(1);
+    }
+    to {
+      transform: scale(1.12) translate(-1.5%, -1%);
+    }
+  }
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
+/* Hide scrollbars on horizontal movie rows */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Page frame, like Netflix: full width with side margins that grow with the screen
+   (capped on very wide monitors). Navbar, Home and grid pages share it so their edges line up. */
+.page-x {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 1920px;
+  padding-inline: 1rem;
+}
+@media (min-width: 40rem) {
+  .page-x {
+    padding-inline: 1.5rem;
+  }
+}
+@media (min-width: 64rem) {
+  .page-x {
+    padding-inline: 3.5vw;
+  }
+}
