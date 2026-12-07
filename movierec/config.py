@@ -1,4 +1,4 @@
-"""Settings from config.ini (written by scripts/setup_db.py). Without config.ini, MYSQL is None and the API uses fake data."""
+"""Settings from config.ini (written by scripts/setup_db.py). Without config.ini, MYSQL is None and every database call returns 503."""
 import configparser
 from pathlib import Path
 

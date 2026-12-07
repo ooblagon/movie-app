@@ -7,9 +7,9 @@ Steps, in order:
   1. Ask for a MySQL admin login (used only here, never saved).
   2. Create the database, dropping it first if it exists (asks unless --reset).
   3. Run db/01_schema.sql, load data/*.csv.gz, then run db/02_views_procs.sql. Procedures and triggers come
-     after the bulk load so they don't fire on it.
+     after the bulk load so they don't fire on it. Then seed the fake users (seed_fake_users.py).
   4. Create the movie_app login with SELECT, INSERT, UPDATE, DELETE and EXECUTE on this database only.
-  5. Write config.ini, which switches the API from fake data to MySQL.
+  5. Write config.ini, which the API and seed_fake_users.py read.
 """
 import argparse
 import configparser
@@ -23,6 +23,9 @@ from datetime import date
 from pathlib import Path
 
 import pymysql
+from pymysql.cursors import DictCursor
+
+from seed_fake_users import seed  # same folder
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_DIR = ROOT / "db"
@@ -117,7 +120,7 @@ def write_config(args, password):
     if not ini.has_section("api"):
         ini["api"] = {"host": "0.0.0.0", "port": "8000"}
     with open(CONFIG, "w") as f:
-        f.write("# Written by scripts/setup_db.py. Delete it to run the API on fake data again.\n")
+        f.write("# Written by scripts/setup_db.py.\n")
         ini.write(f)
     return database
 
@@ -128,6 +131,7 @@ def main():
     parser.add_argument("--reset", action="store_true", help="drop the database without asking")
     parser.add_argument("--sample", action="store_true",
                         help=f"load only {SAMPLE_RELEASED} released and {SAMPLE_UPCOMING} upcoming movies")
+    parser.add_argument("--no-seed", action="store_true", help="skip the fake users and reviews")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=3306)
     parser.add_argument("--docker", action="store_true",
@@ -143,7 +147,8 @@ def main():
     admin = input("MySQL admin user [root]: ") or "root"
     try:
         conn = pymysql.connect(host=args.host, port=args.port, user=admin,
-                               password=getpass.getpass(f"Password for {admin}: "), charset="utf8mb4")
+                               password=getpass.getpass(f"Password for {admin}: "), charset="utf8mb4",
+                               cursorclass=DictCursor)
     except pymysql.MySQLError as exc:
         sys.exit(f"Can't log in to MySQL at {args.host}:{args.port}: {exc.args[-1]}")
 
@@ -162,6 +167,8 @@ def main():
         run_sql_file(conn, DB_DIR / "01_schema.sql")
         load(conn, data)
         run_sql_file(conn, DB_DIR / "02_views_procs.sql")
+        if not args.no_seed:
+            seed(conn)
 
         password = app_password()
         create_app_user(conn, args.database, "%" if args.docker else "localhost", password)

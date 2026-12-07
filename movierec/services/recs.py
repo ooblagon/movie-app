@@ -1,33 +1,34 @@
 """Use cases 2-4: recommendations, dismissing them, and personalized upcoming releases.
 
-The engine does the scoring; this module feeds it the user's data and saves each run.
-STUB: user data and runs live in fake_data; the docstrings say what the SQL should do.
+The engine does the scoring; this module feeds it the user's data from MySQL and saves each run:
+one recommendation_run row (params = the engine settings, the filters and each taste's label and `because` ids,
+as JSON) and one recommendation row per picked movie.
 """
-from datetime import datetime
+import json
 
 from movierec import engine
 from movierec.services import catalog as catalog_service
-from movierec.services import fake_data as fake
 from movierec.services import prefs
+from movierec.services.cards import cards, placeholders
 
 _catalog = None
 
 
 def catalog(conn):
-    """The engine's catalog, built once per process.
-    STUB: built from the fake data even when MySQL is configured, because the other services still read
-    fake_data. When they switch to SQL, use engine.load_from_db(conn) (MySQL + cache/catalog.npz)."""
+    """The engine's catalog, loaded once per process (from cache/catalog.npz when the snapshot is unchanged)."""
     global _catalog
     if _catalog is None:
-        _catalog = engine.build_catalog(*fake.catalog_rows())
+        _catalog = engine.load_from_db(conn)
     return _catalog
 
 
 def latest(conn, user_id):
-    """SQL: the user's newest run with its non-dismissed recommendation rows, ordered by taste_no, rank.
-    No run yet: generate one."""
-    runs = [r for r in fake.runs if r["user_id"] == user_id]
-    return _render(runs[-1], user_id) if runs else generate(conn, user_id)
+    """The user's newest run; with no run yet, make one."""
+    with conn.cursor() as cur:
+        cur.execute("""SELECT run_id, created_at, params FROM recommendation_run
+                       WHERE user_id = %s ORDER BY created_at DESC, run_id DESC LIMIT 1""", (user_id,))
+        run = cur.fetchone()
+    return _render(conn, run, user_id) if run else generate(conn, user_id)
 
 
 def generate(conn, user_id, genre=None, country=None, min_rating=None, year=None):
@@ -42,56 +43,93 @@ def generate(conn, user_id, genre=None, country=None, min_rating=None, year=None
         user.min_rating = min_rating
     user.year = year
     result = engine.recommend(catalog(conn), user)
-    return _render(_save_run(conn, user_id, result), user_id)
+    filters = {"genre": genre, "country": country, "min_rating": min_rating, "year": year}
+    return _render(conn, _save_run(conn, user_id, result, filters), user_id)
 
 
 def upcoming(conn, user_id, limit):
     """Unreleased movies picked by the engine from the user's tastes, soonest first. Computed on every call and
     never saved (it takes milliseconds), so page views don't add rows."""
     result = engine.recommend(catalog(conn), _user_input(conn, user_id), upcoming=True, slots=limit)
-    cards = [fake.card(mid, user_id) for t in result["tastes"] for mid, _ in t["picks"]]
-    return sorted(cards, key=lambda m: (m["release_date"], m["movie_id"]))
+    ids = [movie_id for t in result["tastes"] for movie_id, _ in t["picks"]]
+    if not ids:
+        return []
+    return cards(conn, user_id, f"WHERE m.movie_id IN ({placeholders(ids)}) ORDER BY m.release_date, m.movie_id",
+                 ids)
 
 
 def dismiss(conn, user_id, movie_id):
-    """SQL: UPDATE recommendation JOIN recommendation_run USING (run_id) SET dismissed = 1
-    WHERE user_id = %s AND movie_id = %s; commit."""
-    fake.check_movie(movie_id)
-    fake.dismissed.add((user_id, movie_id))
+    """Marks the movie dismissed in every run of the user's, so no later run picks it again."""
+    catalog_service.require_movie(conn, movie_id)
+    with conn.cursor() as cur:
+        cur.execute("""UPDATE recommendation r JOIN recommendation_run rr ON rr.run_id = r.run_id
+                       SET r.dismissed = 1 WHERE rr.user_id = %s AND r.movie_id = %s""", (user_id, movie_id))
+    conn.commit()
 
 
 def _user_input(conn, user_id):
-    """SQL: the user's ratings (movie_id, rating), saved movie ids, dismissed movie ids across all their runs, and
-    their preferences."""
+    """Everything the engine needs about the user, in one query: ratings, saved movies and dismissed movies
+    (across all their runs), tagged by kind. Preferences come from prefs.get."""
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT 'rating' AS kind, movie_id, rating FROM rating WHERE user_id = %s
+            UNION ALL
+            SELECT 'saved', movie_id, NULL FROM saved WHERE user_id = %s
+            UNION ALL
+            SELECT DISTINCT 'dismissed', r.movie_id, NULL
+              FROM recommendation r JOIN recommendation_run rr ON rr.run_id = r.run_id
+             WHERE rr.user_id = %s AND r.dismissed = 1""", (user_id, user_id, user_id))
+        rows = cur.fetchall()
     p = prefs.get(conn, user_id)
     return engine.UserInput(
-        ratings={mid: r["rating"] for (uid, mid), r in fake.ratings.items() if uid == user_id},
-        saved={mid for uid, mid in fake.saved if uid == user_id},
+        ratings={r["movie_id"]: r["rating"] for r in rows if r["kind"] == "rating"},
+        saved={r["movie_id"] for r in rows if r["kind"] == "saved"},
+        dismissed={r["movie_id"] for r in rows if r["kind"] == "dismissed"},
         favorite_genres=p["genre_ids"],
-        dismissed={mid for uid, mid in fake.dismissed if uid == user_id},
         min_rating=p["min_rating"],
         countries=p["country_codes"],
     )
 
 
-def _save_run(conn, user_id, result):
-    """SQL, one transaction: INSERT the recommendation_run (user_id, created_at, params as JSON), then executemany
-    the recommendation rows (run_id, movie_id, rank, score, taste_no); commit. Labels and `because` can be stored
-    too or recomputed on read: a schema decision for the team."""
-    run = {
-        "run_id": len(fake.runs) + 1, "user_id": user_id,
-        "created_at": datetime.now().replace(microsecond=0), "params": result["params"],
-        "tastes": [{"taste_no": t["taste_no"], "label": t["label"],
-                    "because": [fake.MOVIES[mid]["title"] for mid in t["because"]],
-                    "movies": t["picks"]} for t in result["tastes"]],
-    }
-    fake.runs.append(run)
+def _save_run(conn, user_id, result, filters):
+    """One transaction: the run row, then its recommendation rows ranked 1..n in pick order."""
+    tastes = [{"taste_no": t["taste_no"], "label": t["label"], "because": t["because"]} for t in result["tastes"]]
+    params = {"engine": result["params"], "filters": filters, "tastes": tastes}
+    rows = [(movie_id, score, t["taste_no"]) for t in result["tastes"] for movie_id, score in t["picks"]]
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO recommendation_run (user_id, params) VALUES (%s, %s)",
+                    (user_id, json.dumps(params)))
+        run_id = cur.lastrowid
+        cur.executemany("INSERT INTO recommendation (run_id, movie_id, `rank`, score, taste_no)"
+                        " VALUES (%s, %s, %s, %s, %s)",
+                        [(run_id, movie_id, rank, score, taste_no)
+                         for rank, (movie_id, score, taste_no) in enumerate(rows, start=1)])
+        cur.execute("SELECT run_id, created_at, params FROM recommendation_run WHERE run_id = %s", (run_id,))
+        run = cur.fetchone()
+    conn.commit()
     return run
 
 
-def _render(run, user_id):
-    """Turn a saved run into the Recommendations shape, leaving out dismissed movies."""
-    tastes = [{**t, "movies": [{**fake.card(mid, user_id), "score": score}
-                               for mid, score in t["movies"] if (user_id, mid) not in fake.dismissed]}
-              for t in run["tastes"]]
-    return {"run_id": run["run_id"], "created_at": run["created_at"], "tastes": tastes}
+def _render(conn, run, user_id):
+    """A saved run in the Recommendations shape: its non-dismissed movies grouped by taste, in rank order, and the
+    titles of each taste's `because` movies."""
+    tastes = json.loads(run["params"])["tastes"]
+    movies = cards(conn, user_id, """
+        JOIN recommendation rec ON rec.movie_id = m.movie_id
+        WHERE rec.run_id = %s AND rec.dismissed = 0
+        ORDER BY rec.taste_no, rec.`rank`""", (run["run_id"],), columns=", rec.score, rec.taste_no")
+    because_ids = sorted({movie_id for t in tastes for movie_id in t["because"]})
+    titles = {}
+    if because_ids:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT movie_id, title FROM movie WHERE movie_id IN ({placeholders(because_ids)})",
+                        because_ids)
+            titles = {r["movie_id"]: r["title"] for r in cur.fetchall()}
+    return {
+        "run_id": run["run_id"],
+        "created_at": run["created_at"],
+        "tastes": [{"taste_no": t["taste_no"], "label": t["label"],
+                    "because": [titles[i] for i in t["because"] if i in titles],
+                    "movies": [m for m in movies if m["taste_no"] == t["taste_no"]]}
+                   for t in tastes],
+    }

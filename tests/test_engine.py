@@ -7,7 +7,12 @@ import pytest
 
 from movierec.engine import UserInput, build_catalog, recommend
 from movierec.engine import catalog as catalog_module
-from movierec.services.fake_data import GENRES
+
+GENRES = {  # TMDb's movie genres as data/genre.csv.gz has them
+    28: "Action", 12: "Adventure", 16: "Animation", 35: "Comedy", 80: "Crime", 99: "Documentary", 18: "Drama",
+    10751: "Family", 14: "Fantasy", 36: "History", 27: "Horror", 10402: "Music", 9648: "Mystery",
+    10749: "Romance", 878: "Sci-fi", 53: "Thriller", 10752: "War", 37: "Western",
+}
 
 HORROR, ROMANCE, COMEDY, WAR, WESTERN = 27, 10749, 35, 10752, 37
 GENRE_ROWS = [{"genre_id": g, "name": n} for g, n in GENRES.items()]
