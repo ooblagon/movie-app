@@ -6,12 +6,11 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOCK_TODAY } from "@/lib/mock-data";
 import { formatDate, formatRuntime } from "@/lib/format";
-import { canPlaySound, previewSound, usePreviewSound } from "@/lib/preview-sound";
+import { canPlaySound, hoverCards, previewSound, usePreviewSound } from "@/lib/preview-sound";
 import { session, useSession } from "@/lib/session";
 import type { Movie } from "@/lib/types";
 import { ClipPreview } from "./ClipPreview";
 import { useSignInPrompt } from "./SignInPrompt";
-import { StarRating } from "./StarRating";
 import { Thumbnail } from "./Thumbnail";
 
 // How much wider the hover card is than the card it grows out of.
@@ -20,8 +19,11 @@ const SCALE = 1.45;
 // hover card's size is known before it renders and it can be placed inside the window.
 const PANEL_H = 124;
 const MARGIN = 12; // from the window edges and the navbar
-const DURATION_MS = 280;
-const EASING = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+// Grows out quickly and settles softly; shrinks back a little faster. Each way is its own ease-out
+// from wherever the card is, so turning around mid-way never jerks.
+const OPEN_MS = 400;
+const CLOSE_MS = 300;
+const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 // Fired when a hover card's clip appears (the banner listens and mutes itself).
 export const HOVER_CLIP_EVENT = "movierec:hover-clip";
@@ -79,11 +81,12 @@ type Props = {
 };
 
 // Netflix-style hover card: grows out of a movie card into a bigger card floating above the
-// page, with the clip on top and Save / your stars / details, the facts and genres below.
+// page, with the clip on top and Save / details, the facts and genres below. (Rating happens on
+// the movie's page, not in passing.)
 // Rendered in a portal so the row's sideways scrolling can't clip it. Mouse only: keyboard and
 // touch users get the same actions on the card itself.
 export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLeave, onClosed }: Props) {
-  const { user, saved, ratings } = useSession();
+  const { user, saved } = useSession();
   const prompt = useSignInPrompt();
   const soundOn = usePreviewSound();
 
@@ -100,38 +103,55 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
   useEffect(() => {
     if (showing) window.dispatchEvent(new Event(HOVER_CLIP_EVENT));
   }, [showing]);
+  // While it's open, the banner's clip pauses: one video at a time.
+  useEffect(() => {
+    if (phase !== "open") return;
+    hoverCards.opened();
+    return () => hoverCards.closed();
+  }, [phase]);
   const [soundBlocked, setSoundBlocked] = useState(() => !canPlaySound());
   const muted = !soundOn || soundBlocked;
 
   const isSaved = saved.includes(movie.movie_id);
-  const myRating = ratings[movie.movie_id] ?? null;
   const upcoming = movie.release_date > MOCK_TODAY;
 
   // Opening grows it from the card's art to full size (just fades with reduced motion) and fades
-  // the panel in. Closing plays that backwards; reopening mid-way turns it around again.
+  // the panel in; closing shrinks it back onto the card. Each starts from where the card is right
+  // now, so reopening mid-shrink (or leaving mid-grow) turns it around smoothly.
   useLayoutEffect(() => {
     if (phase === "preload") return;
-    if (animations.current.length) {
-      const forward = phase === "open";
-      for (const a of animations.current) if (a.playbackRate > 0 !== forward) a.reverse();
-      animations.current[0].onfinish = forward ? null : () => latestOnClosed.current();
-      return;
-    }
-    if (phase !== "open") return;
+    const card = root.current!;
+    const info = panel.current!;
+    const opening = phase === "open";
+    if (!opening && !animations.current.length) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const options: KeyframeAnimationOptions = {
-      duration: reduce ? 150 : DURATION_MS,
-      easing: EASING,
-      fill: "both",
-    };
     const { x, y, scale } = placement.from;
+    const small = `translate(${x}px, ${y}px) scale(${scale})`;
+
+    const moving = animations.current.length > 0;
+    const from = {
+      transform: moving ? getComputedStyle(card).transform : small,
+      opacity: moving ? getComputedStyle(card).opacity : "0",
+      panel: moving ? getComputedStyle(info).opacity : "0",
+    };
+    for (const a of animations.current) a.cancel();
+
+    const duration = reduce ? 150 : opening ? OPEN_MS : CLOSE_MS;
     const grow = reduce
-      ? root.current!.animate([{ opacity: 0 }, { opacity: 1 }], options)
-      : root.current!.animate(
-          [{ transform: `translate(${x}px, ${y}px) scale(${scale})` }, { transform: "none" }],
-          options,
-        );
-    const fade = panel.current!.animate([{ opacity: 0 }, { opacity: 1 }], options);
+      ? card.animate([{ opacity: from.opacity }, { opacity: opening ? 1 : 0 }], { duration, fill: "both" })
+      : card.animate([{ transform: from.transform }, { transform: opening ? "none" : small }], {
+          duration,
+          easing: EASING,
+          fill: "both",
+        });
+    // The panel's text appears once the card has mostly grown, and goes first when it shrinks.
+    const fade = info.animate([{ opacity: from.panel }, { opacity: opening ? 1 : 0 }], {
+      duration: opening ? duration * 0.7 : duration * 0.5,
+      delay: opening && !moving && !reduce ? duration * 0.25 : 0,
+      easing: "ease-out",
+      fill: "both",
+    });
+    grow.onfinish = opening ? null : () => latestOnClosed.current();
     animations.current = [grow, fade];
   }, [phase, placement]);
 
@@ -145,8 +165,6 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
   };
   const toggleSave = () =>
     user ? session.toggleSaved(movie.movie_id) : prompt(`Sign in to save ${movie.title}`);
-  const rate = (value: number | null) =>
-    user ? session.rate(movie.movie_id, value) : prompt(`Sign in to rate ${movie.title}`);
 
   const href = `/movies/${movie.movie_id}`;
   const circle =
@@ -160,18 +178,24 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
       onMouseEnter={onPointerEnter}
       onMouseLeave={onPointerLeave}
       style={{ left: placement.left, top: placement.top, width: placement.width, transformOrigin: "0 0" }}
-      className={`fixed z-[45] overflow-hidden rounded-lg bg-surface shadow-[0_18px_50px_-8px_rgba(0,0,0,0.9)] ${
+      className={`fixed z-[45] overflow-hidden rounded-lg bg-surface will-change-transform shadow-[0_18px_50px_-8px_rgba(0,0,0,0.9)] ${
         phase === "preload" ? "pointer-events-none opacity-0" : phase === "closing" ? "pointer-events-none" : ""
       }`}
     >
       <div className="relative">
         <Link href={href} tabIndex={-1} className="block">
-          <Thumbnail movie={movie} className="rounded-none!" zoom={phase === "open"}>
-            {phase !== "closing" && movie.video_key && (
+          <Thumbnail
+            movie={movie}
+            className="rounded-none!"
+            zoom={phase === "open"}
+            quiet={showing && phase === "open"}
+          >
+            {movie.video_key && (
               <ClipPreview
                 videoKey={movie.video_key}
                 title={movie.title}
                 muted={muted}
+                active={phase !== "closing"} // fades picture and sound out while it shrinks
                 onShowingChange={setShowing}
                 onSoundBlocked={() => setSoundBlocked(true)}
               />
@@ -203,7 +227,6 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
           >
             <Bookmark size={16} className={isSaved ? "fill-foreground" : ""} />
           </button>
-          {!upcoming && <StarRating value={myRating} onChange={rate} size="md" label={movie.title} />}
           <Link
             href={href}
             aria-label={`More about ${movie.title}`}

@@ -34,3 +34,48 @@ export function usePreviewSound(): boolean {
 export function canPlaySound(): boolean {
   return navigator.userActivation?.hasBeenActive ?? true;
 }
+
+// Only one clip plays sound at a time, and never two at once: a clip that wants sound asks for
+// it here, and whichever clip had it fades all the way out before the new one fades in.
+export type SoundHolder = { fadeOut: () => Promise<void> };
+let holder: SoundHolder | null = null;
+
+export const soundFocus = {
+  // Resolves true once the sound is this clip's (false if another clip asked after it).
+  async take(h: SoundHolder): Promise<boolean> {
+    const previous = holder;
+    holder = h;
+    if (previous && previous !== h) await previous.fadeOut();
+    return holder === h;
+  },
+  release(h: SoundHolder) {
+    if (holder === h) holder = null;
+  },
+};
+
+// Only one video plays at a time: while a hover card is open, the banner's clip pauses (and picks
+// up again, muted, once it closes).
+let openCards = 0;
+const cardListeners = new Set<() => void>();
+
+export const hoverCards = {
+  opened() {
+    openCards++;
+    cardListeners.forEach((l) => l());
+  },
+  closed() {
+    openCards--;
+    cardListeners.forEach((l) => l());
+  },
+};
+
+export function useHoverCardOpen(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      cardListeners.add(l);
+      return () => cardListeners.delete(l);
+    },
+    () => openCards > 0,
+    () => false,
+  );
+}

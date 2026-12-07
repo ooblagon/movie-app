@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bookmark } from "lucide-react";
+import { Bookmark, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MOCK_TODAY } from "@/lib/mock-data";
 import { formatDate } from "@/lib/format";
@@ -9,7 +9,6 @@ import { session, useSession } from "@/lib/session";
 import type { Movie } from "@/lib/types";
 import { HoverCard, placeHoverCard, type HoverPhase, type Placement } from "./HoverCard";
 import { useSignInPrompt } from "./SignInPrompt";
-import { StarRating } from "./StarRating";
 import { Thumbnail } from "./Thumbnail";
 
 // How long the pointer has to rest on a card before the hover card opens (so sweeping the mouse
@@ -24,7 +23,8 @@ const CLOSE_DELAY_MS = 80;
 // Shown on hover (and always on touch screens, which have no hover).
 const onHover = "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100";
 
-// Landscape movie card: 16:9 art with the title on it, then year/genre (or release date) and your stars.
+// Landscape movie card: 16:9 art with the title on it, then year/genre (or release date) and, if
+// you've rated it, your stars (shown, not editable: rating happens on the movie's page).
 // On desktop, resting on it opens a bigger hover card above the page that plays a clip (HoverCard).
 export function MovieCard({ movie }: { movie: Movie }) {
   const { user, saved, ratings } = useSession();
@@ -110,8 +110,6 @@ export function MovieCard({ movie }: { movie: Movie }) {
 
   const toggleSave = () =>
     user ? session.toggleSaved(movie.movie_id) : prompt(`Sign in to save ${movie.title}`);
-  const rate = (value: number | null) =>
-    user ? session.rate(movie.movie_id, value) : prompt(`Sign in to rate ${movie.title}`);
 
   return (
     <div onMouseEnter={enter} onMouseMove={move} onMouseLeave={leave} className="group relative w-full">
@@ -150,10 +148,12 @@ export function MovieCard({ movie }: { movie: Movie }) {
             ? formatDate(movie.release_date)
             : `${movie.release_date.slice(0, 4)} · ${movie.genres.slice(0, 2).join(", ")}`}
         </p>
-        {!upcoming && (
-          <div className={`shrink-0 ${myRating ? "" : onHover}`}>
-            <StarRating value={myRating} onChange={rate} label={movie.title} />
-          </div>
+        {myRating !== null && (
+          <span className="flex shrink-0 items-center gap-1 text-xs text-muted" title={`You rated it ${myRating} out of 5`}>
+            <Star size={12} className="fill-star text-star" aria-hidden />
+            <span className="sr-only">Your rating:</span>
+            {myRating}
+          </span>
         )}
       </div>
 

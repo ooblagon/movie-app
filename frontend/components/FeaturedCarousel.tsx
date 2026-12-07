@@ -5,9 +5,10 @@ import { Bookmark, ChevronLeft, ChevronRight, Film, Star, Volume2, VolumeX } fro
 import { useEffect, useRef, useState } from "react";
 import { session, useSession } from "@/lib/session";
 import { formatRuntime } from "@/lib/format";
+import { useHoverCardOpen } from "@/lib/preview-sound";
 import { tmdbImage } from "@/lib/images";
 import type { Movie } from "@/lib/types";
-import { ClipPreview } from "./ClipPreview";
+import { ClipPreview, useLingering } from "./ClipPreview";
 import { HOVER_CLIP_EVENT } from "./HoverCard";
 import { useSignInPrompt } from "./SignInPrompt";
 
@@ -164,8 +165,12 @@ function MovieSlide({ movie, label, index, count, active }: {
   // Netflix-style billboard clip: plays (behind the text) while this slide is the one showing.
   const slide = useRef<HTMLDivElement>(null);
   const play = useBannerClip(slide, active, movie.video_key !== null);
+  const cardOpen = useHoverCardOpen(); // a hover card's clip has the screen: this one pauses
+  const mounted = useLingering(play, 400); // stays a moment after, to fade picture and sound out
   const [showing, setShowing] = useState(false); // the clip is on screen (not just loading)
   const [muted, setMuted] = useState(true); // the banner starts silent; its button turns sound on
+  // While the clip plays, the text gets out of its way: the title shrinks and the rest folds away.
+  const quiet = play && showing;
 
   // Only one clip talks at a time: a hover card's clip mutes the banner.
   useEffect(() => {
@@ -182,11 +187,12 @@ function MovieSlide({ movie, label, index, count, active }: {
       background={
         <>
           <Backdrop movie={movie} />
-          {play && movie.video_key && (
+          {mounted && movie.video_key && (
             <ClipPreview
               videoKey={movie.video_key}
               title={movie.title}
               muted={muted}
+              active={play && !cardOpen}
               oversize={1.15}
               onShowingChange={setShowing}
               onSoundBlocked={() => setMuted(true)}
@@ -206,26 +212,35 @@ function MovieSlide({ movie, label, index, count, active }: {
           {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
         </button>
       )}
-      <p className="text-sm font-medium uppercase tracking-wider text-foreground/70">{label}</p>
-      <BannerTitle movie={movie} />
-      <p className="mt-3 text-sm text-foreground/80 sm:text-base lg:mt-4 lg:text-lg">{meta.join(" · ")}</p>
-
-      <div className="mt-3 flex flex-wrap gap-2 text-sm">
-        {movie.imdb_rating !== null && (
-          <span className="rounded-md bg-black/50 px-2.5 py-1 font-medium" title="IMDb rating, out of 10">
-            IMDb {movie.imdb_rating.toFixed(1)}
-          </span>
-        )}
-        {movie.avg_rating !== null && movie.rating_count > 0 && (
-          <span className="flex items-center gap-1 rounded-md bg-black/50 px-2.5 py-1" title="Average rating from MovieRec users, out of 5">
-            <Star size={14} className="fill-star text-star" aria-hidden />
-            <span className="font-medium">{movie.avg_rating.toFixed(1)}</span>
-            <span className="text-foreground/60">({movie.rating_count})</span>
-          </span>
-        )}
+      <Fold hidden={quiet}>
+        <p className="text-sm font-medium uppercase tracking-wider text-foreground/70">{label}</p>
+      </Fold>
+      <div
+        style={{ transition: `scale 700ms ${EASE_OUT}` }}
+        className={`origin-bottom-left ${quiet ? "scale-[0.72]" : ""}`}
+      >
+        <BannerTitle movie={movie} />
       </div>
+      <Fold hidden={quiet}>
+        <p className="mt-3 text-sm text-foreground/80 sm:text-base lg:mt-4 lg:text-lg">{meta.join(" · ")}</p>
 
-      {movie.overview && <p className="mt-4 line-clamp-2 max-w-xl text-foreground/85 sm:text-lg lg:line-clamp-3 lg:max-w-2xl lg:text-xl lg:leading-relaxed">{movie.overview}</p>}
+        <div className="mt-3 flex flex-wrap gap-2 text-sm">
+          {movie.imdb_rating !== null && (
+            <span className="rounded-md bg-black/50 px-2.5 py-1 font-medium" title="IMDb rating, out of 10">
+              IMDb {movie.imdb_rating.toFixed(1)}
+            </span>
+          )}
+          {movie.avg_rating !== null && movie.rating_count > 0 && (
+            <span className="flex items-center gap-1 rounded-md bg-black/50 px-2.5 py-1" title="Average rating from MovieRec users, out of 5">
+              <Star size={14} className="fill-star text-star" aria-hidden />
+              <span className="font-medium">{movie.avg_rating.toFixed(1)}</span>
+              <span className="text-foreground/60">({movie.rating_count})</span>
+            </span>
+          )}
+        </div>
+
+        {movie.overview && <p className="mt-4 line-clamp-2 max-w-xl text-foreground/85 sm:text-lg lg:line-clamp-3 lg:max-w-2xl lg:text-xl lg:leading-relaxed">{movie.overview}</p>}
+      </Fold>
 
       <div className="mt-6 flex items-center gap-3 lg:mt-8">
         <Link
@@ -283,6 +298,26 @@ function useBannerClip(slide: React.RefObject<HTMLElement | null>, active: boole
   }, [slide, hasVideo]);
 
   return active && inView;
+}
+
+// Quick on the way out, gentle at the end (easeOutQuint).
+const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+// Text that gets out of the clip's way: it fades and drops a little at once, while the space it
+// took closes up behind it (so the title glides down instead of jumping). Comes back the same way.
+function Fold({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        transition: hidden
+          ? `grid-template-rows 650ms ${EASE_OUT}, opacity 220ms ease-out, translate 300ms ease-out`
+          : `grid-template-rows 550ms ${EASE_OUT}, opacity 400ms ease-out 150ms, translate 500ms ${EASE_OUT} 150ms`,
+      }}
+      className={`grid ${hidden ? "grid-rows-[0fr] translate-y-2 opacity-0" : "grid-rows-[1fr]"}`}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
 }
 
 // The movie's official title art (TMDb logo) when there is one, like Netflix's banner.
