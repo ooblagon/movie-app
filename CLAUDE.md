@@ -118,17 +118,20 @@ cd frontend && npm install && npm run dev   # the frontend, http://localhost:300
 
 Placeholder names; the team's `db/` wins wherever it differs.
 
-- `users(user_id PK, username UNIQUE, created_at)`: no password or email column
+- `users(user_id PK, username UNIQUE, min_rating NULL CHECK 0-10, created_at)`: no password or email column;
+  the minimum-rating preference lives here
 - `movie(movie_id PK = TMDb id, title, original_title, original_language, overview, release_date NULL, runtime_min
   NULL, popularity, vote_average, vote_count, poster_path, backdrop_path, logo_path, video_key, adult)`. Image
   fields are TMDb paths, not URLs. OMDb adds `imdb_id, imdb_rating, age_rating, awards` (NULL unless enriched).
 - `genre(genre_id PK, name)`, `movie_genre(movie_id, genre_id)` with PK on both. Names as the frontend shows them:
   TMDb's "Science Fiction" is stored as "Sci-fi" and "TV Movie" is left out (18 genres).
 - `country(code PK, name)`, `movie_country(movie_id, code)` with PK on both
-- `rating(user_id, movie_id, rating 1-5, review VARCHAR(500) NULL, created_at, updated_at)`, PK
+- `rating(user_id, movie_id, rating CHECK 1-5, review VARCHAR(500) NULL, created_at, updated_at)`, PK
   `(user_id, movie_id)` (the shape `FRONTEND_PLAN.md` proposes)
 - `saved(user_id, movie_id, saved_at)`, PK `(user_id, movie_id)`
-- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`, and a nullable minimum rating per user
+- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`
+- `db/02_views_procs.sql`: `sp_check_released(movie_id)` and the `rating_released_insert` / `_update` triggers
+  that call it, so rating an unreleased movie fails with 1644 (400)
 - `recommendation_run(run_id PK, user_id, created_at, params JSON)`
 - `recommendation(run_id, movie_id, rank, score, taste_no, dismissed)`, PK `(run_id, movie_id)`
 - Every table that references `users` uses `ON DELETE CASCADE`, so deleting an account removes the user's data.
@@ -163,7 +166,8 @@ Placeholder names; the team's `db/` wins wherever it differs.
 | MySQL error | Typical cause | HTTP response |
 | --- | --- | --- |
 | 1062 duplicate entry | A repeated insert | 409, or success where the endpoint is idempotent |
-| 1452 foreign key fails | Unknown movie or user id | 404 |
+| 1452 or 1216 foreign key fails | Unknown movie or user id (`movie_app` gets 1216, which hides the key details) | 404 |
+| 3819 CHECK constraint fails | A value out of range (normally caught by the API's validation first) | 400 |
 | 1644 from `SIGNAL SQLSTATE '45000'` | A procedure rejected the input | 400 with the procedure's message |
 | 2003 can't connect | MySQL isn't running | 503 "Database unavailable" |
 | Anything else | A bug | 500; log the details, never return SQL |
@@ -176,14 +180,18 @@ Placeholder names; the team's `db/` wins wherever it differs.
 1. Prompt for a MySQL admin login with `getpass`; never save it.
 2. Run in this order: `db/01_schema.sql`, then load `data/*.csv.gz`, then `db/02_views_procs.sql` (views,
    procedures and triggers come after the bulk load so triggers don't fire during it), then seed the fake users
-   (same code as `seed_fake_users.py`).
-3. Create `movie_app` with `CREATE USER IF NOT EXISTS` followed by `ALTER USER` (a new random password each run),
-   granting only `SELECT, INSERT, UPDATE, DELETE, EXECUTE` on the database. Host `'localhost'`, or `'%'` if MySQL
-   runs in Docker.
-4. Write `config.ini` and print the next command.
+   (same code as `seed_fake_users.py`). **Seeding isn't written yet**; `--no-seed` comes with it.
+3. Create `movie_app` with `CREATE USER IF NOT EXISTS` followed by `ALTER USER`, granting only
+   `SELECT, INSERT, UPDATE, DELETE, EXECUTE` on the database. Host `'localhost'`, or `'%'` with `--docker`. The
+   password is reused from `config.ini` when there is one (so building the test database doesn't break the app's
+   login), otherwise a new random one.
+4. Write `config.ini` and print the next command. A `--sample` run leaves an existing `config.ini` pointing at the
+   app's database.
 
-- Flags: `--reset` (drop without asking), `--database NAME`, `--sample` (small subset, used for the test
-  database), `--no-seed`. If the database exists and `--reset` wasn't given, ask before dropping it.
+- Flags: `--reset` (drop without asking), `--database NAME`, `--sample` (300 released + 30 upcoming movies, used
+  for the test database; its snapshot version gets a `-sample` suffix so the catalog cache never mixes the two),
+  `--host`, `--port`, `--docker`. If the database exists and `--reset` wasn't given, ask before dropping it.
+- `scripts/load_data.py` (the teammate's loader, CSVs only) is superseded by `setup_db.py`.
 - Load the CSVs with `csv` + `gzip` and `executemany` in batches of 5,000 (PyMySQL turns these into multi-row
   INSERTs). Don't use `LOAD DATA LOCAL INFILE`: MySQL 8 servers disable it by default.
 - The `.sql` files may use `DELIMITER`, which is a mysql-client command, not SQL. Run them with this (tested):

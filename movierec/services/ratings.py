@@ -14,8 +14,8 @@ def for_user(conn, user_id):
 
 def upsert(conn, user_id, movie_id, rating, review):
     """SQL: INSERT INTO rating ... VALUES (...) AS new ON DUPLICATE KEY UPDATE rating = new.rating, ...; commit.
-    An unknown movie fails the foreign key (1452 -> 404). Rejecting unreleased movies fits a BEFORE INSERT/UPDATE
-    trigger that runs SIGNAL SQLSTATE '45000' (1644 -> 400)."""
+    An unknown movie fails the foreign key (1452 -> 404). The rating_released_* triggers in
+    db/02_views_procs.sql reject unreleased movies (1644 -> 400), so the SQL version needs no date check."""
     fake.check_movie(movie_id)
     released = fake.MOVIES[movie_id]["release_date"]
     if released and released > date.today():

@@ -14,10 +14,12 @@ _catalog = None
 
 
 def catalog(conn):
-    """The engine's catalog, built once per process (from MySQL + cache/catalog.npz, or from the fake data)."""
+    """The engine's catalog, built once per process.
+    STUB: built from the fake data even when MySQL is configured, because the other services still read
+    fake_data. When they switch to SQL, use engine.load_from_db(conn) (MySQL + cache/catalog.npz)."""
     global _catalog
     if _catalog is None:
-        _catalog = engine.load_from_db(conn) if conn else engine.build_catalog(*fake.catalog_rows())
+        _catalog = engine.build_catalog(*fake.catalog_rows())
     return _catalog
 
 

@@ -17,7 +17,7 @@ DROP TABLE IF EXISTS dataset_meta;
 CREATE TABLE users (
     user_id     INT PRIMARY KEY AUTO_INCREMENT,
     username    VARCHAR(30) NOT NULL UNIQUE,
-    min_rating  DECIMAL(3,1),
+    min_rating  DECIMAL(3,1) CHECK (min_rating BETWEEN 0 AND 10),
     created_at  DATETIME DEFAULT now()
 );
 
@@ -93,7 +93,7 @@ CREATE TABLE user_country_pref (
 CREATE TABLE rating (
     user_id     INT,
     movie_id    INT,
-    rating      TINYINT NOT NULL,
+    rating      TINYINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
     review      VARCHAR(500),
     created_at  DATETIME DEFAULT now(),
     updated_at  DATETIME DEFAULT now() ON UPDATE now(),
