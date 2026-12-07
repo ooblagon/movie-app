@@ -9,18 +9,23 @@ const SIZES = "(min-width: 1024px) 300px, 260px";
 
 // Netflix-style 16:9 card art: TMDb backdrop with the movie's title logo in the corner.
 // Falls back to the poster (cropped), then to a tinted placeholder; the title falls back to text.
-export function Thumbnail({ movie, className = "", zoom = false, children }: {
+export function Thumbnail({ movie, className = "", zoom = false, quiet = false, children }: {
   movie: Movie;
   className?: string;
   zoom?: boolean; // slowly push in on the art (hover card, while its clip loads)
+  quiet?: boolean; // a clip is playing: the title and the shade under it slip away
   children?: React.ReactNode; // layer between the art and the title, e.g. a playing clip
 }) {
+  // Out quickly (fading and sinking a little), back in a touch slower.
+  const away = quiet
+    ? "translate-y-1.5 opacity-0 transition-[opacity,translate] duration-300 ease-out"
+    : "transition-[opacity,translate] duration-500 ease-out";
   return (
     <div className={`relative aspect-video w-full overflow-hidden rounded-lg bg-surface ${className}`}>
       <Art movie={movie} zoom={zoom} />
       {children}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
-      <div className="absolute inset-x-3 bottom-2.5">
+      <div className={`absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent ${quiet ? "opacity-0 transition-opacity duration-500" : "transition-opacity duration-500"}`} />
+      <div className={`absolute inset-x-3 bottom-2.5 ${away}`}>
         <Title movie={movie} />
       </div>
     </div>
