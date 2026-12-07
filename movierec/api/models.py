@@ -1,0 +1,97 @@
+"""JSON shapes from the API contract (CLAUDE.md), matching frontend/lib/types.ts. They also drive /docs."""
+from datetime import date, datetime
+
+from pydantic import BaseModel, Field
+
+
+class Login(BaseModel):
+    username: str = Field(pattern=r"^[A-Za-z0-9_]{3,30}$")
+
+
+class User(BaseModel):
+    user_id: int
+    username: str
+
+
+class Genre(BaseModel):
+    genre_id: int
+    name: str
+
+
+class Country(BaseModel):
+    code: str
+    name: str
+
+
+class Preferences(BaseModel):
+    genre_ids: list[int] = []
+    country_codes: list[str] = []
+    min_rating: float | None = Field(None, ge=0, le=10)
+
+
+class Movie(BaseModel):
+    movie_id: int
+    tmdb_id: int | None
+    title: str
+    release_date: date | None
+    runtime_min: int | None
+    overview: str | None
+    genres: list[str]
+    countries: list[str]
+    poster_path: str | None      # TMDb image paths; the frontend builds the URLs and picks sizes
+    backdrop_path: str | None
+    logo_path: str | None
+    video_key: str | None        # YouTube key for the hover clip
+    vote_average: float          # TMDb's average (0-10)
+    vote_count: int
+    imdb_rating: float | None    # from OMDb, only for enriched movies
+    age_rating: str | None       # from OMDb, e.g. "PG-13"
+    awards: str | None           # from OMDb
+    avg_rating: float | None     # our users' 1-5 average
+    rating_count: int
+    user_stars: int | None = None
+    is_saved: bool = False
+
+
+class MoviePage(BaseModel):
+    items: list[Movie]
+    next_offset: int | None
+
+
+class RatingIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    review: str | None = Field(None, max_length=500)
+
+
+class Rating(BaseModel):
+    movie_id: int
+    rating: int
+    review: str | None
+    updated_at: datetime
+
+
+class RatedMovie(Movie):
+    rating: int
+    review: str | None
+    updated_at: datetime
+
+
+class SaveIn(BaseModel):
+    movie_id: int
+
+
+class ScoredMovie(Movie):
+    score: float
+
+
+class Taste(BaseModel):
+    taste_no: int
+    label: str
+    because: list[str]
+    movies: list[ScoredMovie]
+
+
+class Recommendations(BaseModel):
+    run_id: int
+    created_at: datetime
+    tastes: list[Taste]
