@@ -1,0 +1,133 @@
+-- 01_schema.sql: tables for the Movie Recommender database
+
+DROP TABLE IF EXISTS recommendation;
+DROP TABLE IF EXISTS recommendation_run;
+DROP TABLE IF EXISTS saved;
+DROP TABLE IF EXISTS rating;
+DROP TABLE IF EXISTS user_country_pref;
+DROP TABLE IF EXISTS user_genre_pref;
+DROP TABLE IF EXISTS movie_country;
+DROP TABLE IF EXISTS movie_genre;
+DROP TABLE IF EXISTS movie;
+DROP TABLE IF EXISTS country;
+DROP TABLE IF EXISTS genre;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS dataset_meta;
+
+CREATE TABLE users (
+    user_id     INT PRIMARY KEY AUTO_INCREMENT,
+    username    VARCHAR(30) NOT NULL UNIQUE,
+    min_rating  DECIMAL(3,1),
+    created_at  DATETIME DEFAULT now()
+);
+
+CREATE TABLE genre (
+    genre_id  INT PRIMARY KEY,
+    name      VARCHAR(30) NOT NULL UNIQUE
+);
+
+CREATE TABLE country (
+    code  CHAR(2) PRIMARY KEY,
+    name  VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE dataset_meta (
+    name   VARCHAR(50) PRIMARY KEY,
+    value  VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE movie (
+    movie_id           INT PRIMARY KEY,
+    title              VARCHAR(255) NOT NULL,
+    original_title     VARCHAR(255),
+    original_language  VARCHAR(10),
+    overview           TEXT,
+    release_date       DATE,
+    runtime_min        SMALLINT,
+    popularity         DECIMAL(10,4) NOT NULL DEFAULT 0,
+    vote_average       DECIMAL(5,3) NOT NULL DEFAULT 0,
+    vote_count         INT NOT NULL DEFAULT 0,
+    poster_path        VARCHAR(255),
+    backdrop_path      VARCHAR(255),
+    logo_path          VARCHAR(255),
+    video_key          VARCHAR(20),
+    adult              TINYINT NOT NULL DEFAULT 0,
+    imdb_id            VARCHAR(12) UNIQUE,
+    imdb_rating        DECIMAL(3,1),
+    age_rating         VARCHAR(10),
+    awards             VARCHAR(255)
+);
+
+CREATE TABLE movie_genre (
+    movie_id  INT,
+    genre_id  INT,
+    PRIMARY KEY (movie_id, genre_id),
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE,
+    FOREIGN KEY (genre_id) REFERENCES genre (genre_id) ON DELETE CASCADE
+);
+
+CREATE TABLE movie_country (
+    movie_id  INT,
+    code      CHAR(2),
+    PRIMARY KEY (movie_id, code),
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE,
+    FOREIGN KEY (code) REFERENCES country (code) ON DELETE CASCADE
+);
+
+CREATE TABLE user_genre_pref (
+    user_id   INT,
+    genre_id  INT,
+    PRIMARY KEY (user_id, genre_id),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    FOREIGN KEY (genre_id) REFERENCES genre (genre_id) ON DELETE CASCADE
+);
+
+CREATE TABLE user_country_pref (
+    user_id  INT,
+    code     CHAR(2),
+    PRIMARY KEY (user_id, code),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    FOREIGN KEY (code) REFERENCES country (code) ON DELETE CASCADE
+);
+
+CREATE TABLE rating (
+    user_id     INT,
+    movie_id    INT,
+    rating      TINYINT NOT NULL,
+    review      VARCHAR(500),
+    created_at  DATETIME DEFAULT now(),
+    updated_at  DATETIME DEFAULT now() ON UPDATE now(),
+    PRIMARY KEY (user_id, movie_id),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE
+);
+
+CREATE TABLE saved (
+    user_id   INT,
+    movie_id  INT,
+    saved_at  DATETIME DEFAULT now(),
+    PRIMARY KEY (user_id, movie_id),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE
+);
+
+CREATE TABLE recommendation_run (
+    run_id      INT PRIMARY KEY AUTO_INCREMENT,
+    user_id     INT NOT NULL,
+    created_at  DATETIME DEFAULT now(),
+    params      TEXT,
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+);
+
+-- rank is a reserved word in MySQL 8, so it needs backticks
+CREATE TABLE recommendation (
+    run_id     INT,
+    movie_id   INT,
+    `rank`     SMALLINT NOT NULL,
+    score      DECIMAL(7,4) NOT NULL,
+    taste_no   TINYINT NOT NULL,
+    dismissed  TINYINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, movie_id),
+    FOREIGN KEY (run_id) REFERENCES recommendation_run (run_id) ON DELETE CASCADE,
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE
+);
