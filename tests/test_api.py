@@ -214,7 +214,11 @@ def test_onboarding_picks_round_trip_and_drive_recommendations(client, new_user,
     tastes = client.post(f"/api/users/{uid}/recommendations").json()["tastes"]
     movies = [m for t in tastes for m in t["movies"]]
     assert not set(picks) & {m["movie_id"] for m in movies}
-    assert all("Horror" in m["genres"] for m in movies)
+    # The picks are Horror but may have other genres too (Alien is also Sci-fi), so a pick only has to share
+    # a genre with them: a taste claims movies at cosine >= 0.2, which needs a genre in common.
+    liked = {g for m in picks for g in client.get(f"/api/movies/{m}").json()["genres"]} | {"Horror"}
+    assert movies and all(liked & set(m["genres"]) for m in movies)
+    assert any("Horror" in t["label"] for t in tastes)
     assert any(set(t["because"]) for t in tastes)  # the picks are what the row says it's based on
 
 
