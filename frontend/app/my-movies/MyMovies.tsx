@@ -6,7 +6,8 @@ import { Bookmark, Check, Trash2, X } from "lucide-react";
 import { MovieGrid } from "@/components/MovieGrid";
 import { Poster } from "@/components/Poster";
 import { StarRating } from "@/components/StarRating";
-import { MOVIES } from "@/lib/mock-data";
+import { useEffect, useState } from "react";
+import { getWatched, getWatchlist } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import type { Movie } from "@/lib/types";
 import { useMovieActions } from "@/lib/use-movie-actions";
@@ -15,20 +16,34 @@ type Tab = "watchlist" | "watched";
 
 // My movies: what you want to watch, and what you've watched (with your stars).
 // Replaces the old Saved and Ratings pages (they redirect here).
-// Real API: GET /api/users/:id/saved (the watchlist) and the proposed GET /api/users/:id/watched.
+// GET /api/users/:id/saved (the watchlist) and GET /api/users/:id/watched.
 export function MyMovies() {
   const tab: Tab = useSearchParams().get("tab") === "watched" ? "watched" : "watchlist";
   return <Lists tab={tab} />;
 }
 
-const byIds = (ids: number[]) =>
-  ids
-    .map((id) => MOVIES.find((m) => m.movie_id === id))
-    .filter((m) => m !== undefined)
-    .reverse(); // newest first
+// The movies on both lists, fetched again after every change. Which ids are on which list comes from the
+// session, so a removal shows at once; a movie just added shows once its details arrive.
+function useListMovies(userId: number | undefined, version: number) {
+  const [movies, setMovies] = useState<Map<number, Movie>>(new Map());
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    Promise.all([getWatchlist(userId), getWatched(userId)]).then(
+      ([a, b]) => live && setMovies(new Map([...a, ...b].map((m) => [m.movie_id, m]))),
+      () => {}, // keep the last lists; the session shows the error state of each action
+    );
+    return () => {
+      live = false;
+    };
+  }, [userId, version]);
+  return movies;
+}
 
 function Lists({ tab }: { tab: Tab }) {
-  const { watchlist, watched } = useSession();
+  const { user, version, watchlist, watched } = useSession();
+  const movies = useListMovies(user?.user_id, version);
+  const byIds = (ids: number[]) => ids.flatMap((id) => movies.get(id) ?? []).reverse(); // newest first
   const lists = { watchlist: byIds(watchlist), watched: byIds(watched) };
 
   return (
@@ -76,6 +91,7 @@ function Lists({ tab }: { tab: Tab }) {
 function WatchedRow({ movie }: { movie: Movie }) {
   const actions = useMovieActions(movie);
   const { rating, armed } = actions;
+  const loved = useSession().loved.includes(movie.movie_id); // picked during onboarding
   const href = `/movies/${movie.movie_id}`;
 
   return (
@@ -85,9 +101,9 @@ function WatchedRow({ movie }: { movie: Movie }) {
       </Link>
       <Link href={href} className="min-w-0 flex-1">
         <p className="truncate font-medium">
-          {movie.title} <span className="font-normal text-muted">{movie.release_date.slice(0, 4)}</span>
+          {movie.title} <span className="font-normal text-muted">{movie.release_date?.slice(0, 4)}</span>
         </p>
-        {!rating && <p className="text-xs text-muted">Not rated yet</p>}
+        {!rating && <p className="text-xs text-muted">{loved ? "Loved · not rated yet" : "Not rated yet"}</p>}
       </Link>
       <StarRating value={rating} onChange={actions.rate} size="md" label={movie.title} />
       <button

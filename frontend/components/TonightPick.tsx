@@ -35,10 +35,32 @@ type Run = { picks: Pick[]; shown: number[]; round: number };
 export function TonightPick() {
   const s = useSession();
   const userId = s.user?.user_id ?? 0;
-  const [run, setRun] = useState<Run>(() => {
-    const picks = nextPicks(s, new Set());
-    return { picks, shown: picks.map((p) => p.movie.movie_id), round: 1 };
-  });
+  return userId ? <Tonight key={userId} userId={userId} /> : null;
+}
+
+// Loads the first batch from the engine (GET .../recommendations), then hands it to the picker.
+function Tonight({ userId }: { userId: number }) {
+  const [first, setFirst] = useState<Pick[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    nextPicks(userId, new Set()).then(
+      (picks) => live && setFirst(picks),
+      () => live && setError(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+  if (error) return <LoadError />;
+  if (!first) return <Loading />;
+  return <Picker userId={userId} first={first} />;
+}
+
+function Picker({ userId, first }: { userId: number; first: Pick[] }) {
+  const s = useSession();
+  const [run, setRun] = useState<Run>({ picks: first, shown: first.map((p) => p.movie.movie_id), round: 1 });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [idx, setIdx] = useState(0); // the pick on screen; picks.length = the summary
   const [far, setFar] = useState(0); // the newest pick reached
   const [seenOpen, setSeenOpen] = useState(false);
@@ -110,8 +132,18 @@ export function TonightPick() {
     });
   };
 
-  const showMore = () => {
-    const more = nextPicks(s, new Set(run.shown));
+  const showMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    let more: Pick[];
+    try {
+      more = await nextPicks(userId, new Set(run.shown));
+    } catch {
+      showToast({ text: "Couldn't get new picks. Try again in a moment." });
+      return;
+    } finally {
+      setLoadingMore(false);
+    }
     track("tonight_more", { round: run.round + 1, picks: more.length });
     if (!more.length) {
       showToast({ text: "That's every pick we have right now. Rate a few movies to get new ones." });
@@ -300,8 +332,8 @@ export function TonightPick() {
             })}
           </ul>
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={showMore} className="min-h-12 rounded-lg bg-foreground px-[22px] font-semibold text-background hover:bg-white">
-              Show me {PICKS_PER_BATCH} more
+            <button type="button" onClick={showMore} disabled={loadingMore} className="min-h-12 rounded-lg bg-foreground px-[22px] font-semibold text-background hover:bg-white disabled:opacity-60">
+              {loadingMore ? "Finding more..." : `Show me ${PICKS_PER_BATCH} more`}
             </button>
             <Link href="/my-movies" className="flex min-h-12 items-center rounded-lg border border-white/15 px-[18px] hover:bg-white/5">
               Go to My movies
@@ -349,7 +381,7 @@ function PickBillboard({ pick, label, children }: { pick: Pick; label: string; c
   const [showing, setShowing] = useState(false);
   const [muted, setMuted] = useState(true);
   const quiet = play && showing;
-  const meta = [movie.release_date.slice(0, 4), movie.runtime_min && formatRuntime(movie.runtime_min), movie.genres.slice(0, 2).join(" · ")];
+  const meta = [movie.release_date?.slice(0, 4), movie.runtime_min && formatRuntime(movie.runtime_min), movie.genres.slice(0, 2).join(" · ")];
 
   useEffect(() => {
     const mute = () => setMuted(true);
@@ -464,6 +496,24 @@ function Strip({ picks, idx, far, onGo }: { picks: Pick[]; idx: number; far: num
         </div>
       </div>
     </section>
+  );
+}
+
+function Loading() {
+  return (
+    <div role="status" className="page-x pb-24 pt-2 sm:pt-3">
+      <div className={`mt-12 animate-pulse rounded-2xl bg-surface motion-reduce:animate-none ${SLIDE_HEIGHT}`} />
+      <span className="sr-only">Finding tonight&apos;s picks</span>
+    </div>
+  );
+}
+
+function LoadError() {
+  return (
+    <div className="mx-auto flex max-w-xl flex-col items-center gap-3 px-4 py-24 text-center">
+      <h1 className="text-2xl font-semibold">Couldn&apos;t load your picks</h1>
+      <p className="text-muted">The server didn&apos;t answer. Check that the API is running, then reload.</p>
+    </div>
   );
 }
 

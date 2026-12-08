@@ -132,7 +132,10 @@ Placeholder names; the team's `db/` wins wherever it differs.
 - `country(code PK, name)`, `movie_country(movie_id, code)` with PK on both
 - `rating(user_id, movie_id, rating CHECK 1-5, review VARCHAR(500) NULL, created_at, updated_at)`, PK
   `(user_id, movie_id)` (the shape `FRONTEND_PLAN.md` proposes)
-- `saved(user_id, movie_id, saved_at)`, PK `(user_id, movie_id)`
+- `saved(user_id, movie_id, saved_at)`, PK `(user_id, movie_id)`: the frontend's "watchlist"
+- `watched(user_id, movie_id, watched_at)`, PK `(user_id, movie_id)`. Triggers keep it in step: a rating or an
+  onboarding pick marks the movie watched, marking it watched takes it off `saved`, and un-watching deletes the
+  rating. Watching an unreleased movie fails with 1644 (400). `sp_mark_watched(user_id, movie_id)` is idempotent.
 - `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`, `user_movie_pref(user_id, movie_id)`
   (movies picked as liked, e.g. during onboarding: liked but unrated)
 - `db/02_views_procs.sql`: `sp_check_released(movie_id, message)`, called by the `rating_released_insert` /
@@ -237,7 +240,8 @@ def run_sql_file(conn, path):
   restore a login on reload); `POST /api/logout` ends that one login. Logins expire after 30 days.
 - `/api/users/{user_id}/...` endpoints need the token of that user: none, unknown or expired gives 401, another
   user's id gives 403. `DELETE /api/users/{user_id}` deletes the account with everything it owns, logins included.
-- There is no user list any more (it would expose every account).
+- `GET /api/users` lists only the seeded demo accounts (`DEMO_USERNAMES` in `services/users.py`), for the
+  login page's one-click buttons; real accounts are never listed.
 - After a successful login, a hash made with older argon2 settings is re-hashed (`auth.needs_rehash`).
 
 ## Seed data: fake users and reviews
@@ -282,7 +286,8 @@ Shapes:
   genres` (names), `countries` (names), `poster_path, backdrop_path, logo_path` (TMDb paths; the frontend builds
   URLs and picks sizes), `video_key` (YouTube key), `vote_average, vote_count` (TMDb), `imdb_rating, age_rating,
   awards` (OMDb; null unless enriched), `avg_rating` (our users' 1-5 average, or null) and `rating_count`,
-  `user_stars` (int or null), `is_saved` (bool). Nullable fields are null when unknown.
+  `user_stars` (int or null), `is_saved`, `is_watched` (bool), `is_released` (release date today or earlier, by
+  MySQL's `CURDATE()`, so the frontend never compares dates itself). Nullable fields are null when unknown.
 - `Preferences`: `genre_ids` (ints), `country_codes` (ISO 3166-1), `movie_ids` (liked movies, at most 50; the
   onboarding picks), `min_rating` (0-10 or null). Onboarding is one `PUT` of all of them: one transaction, an
   unknown id gives 404 and an unreleased movie 400, and either leaves the old preferences in place.
@@ -297,6 +302,7 @@ Shapes:
 | `POST /api/login` | `{username, password}` | `{user_id, username, token}`; 401 if wrong | Log in |
 | `POST /api/logout` | token | 204 | Log out |
 | `GET /api/me` | token | `{user_id, username}` | Restore login |
+| `GET /api/users` | | `[{user_id, username}]`, demo accounts only | Demo login |
 | `DELETE /api/users/{user_id}` | token | 204 | Delete account |
 | `GET /api/genres` | | `[{genre_id, name}]` | 1 |
 | `GET /api/countries` | | `[{code, name}]` | 1 |
@@ -314,9 +320,13 @@ Shapes:
 | `GET /api/users/{user_id}/saved` | | `[Movie]`, newest first | 2 |
 | `POST /api/users/{user_id}/saved` | `{movie_id}` | 204, idempotent | 2 (save) |
 | `DELETE /api/users/{user_id}/saved/{movie_id}` | | 204 | 2 |
+| `GET /api/users/{user_id}/watched` | | `[Movie]`, newest first | Reviews |
+| `PUT /api/users/{user_id}/watched/{movie_id}` | | 204, idempotent; leaves the watchlist; 400 if not out yet | Reviews |
+| `DELETE /api/users/{user_id}/watched/{movie_id}` | | 204; the rating goes too | Reviews |
 | `GET /api/users/{user_id}/recommendations` | `genre, country, min_rating, year` | `Recommendations`: latest run, or a fresh one if there is none or the user's taste changed since; any filter makes a fresh run | 3 |
 | `POST /api/users/{user_id}/recommendations` | same filters | `Recommendations`: a fresh run | 3 |
 | `POST /api/users/{user_id}/recommendations/{movie_id}/dismiss` | | 204 | 2 (delete) |
+| `DELETE /api/users/{user_id}/recommendations/{movie_id}/dismiss` | | 204, undoes a dismissal | 2 |
 | `GET /api/users/{user_id}/upcoming` | `limit` (20) | `[Movie]` picked by the engine, soonest first; not saved | 4 |
 
 - `limit` is 1-50 everywhere. `sort` is `popularity` (default), `rating`, `release_date` or `title`, mapped through
@@ -366,7 +376,7 @@ for taste k: `s_k = cos(t_k, x) - beta * max(0, cos(d, x)) + lam * q`, with beta
 over voted movies, M = the 80th percentile of vote_count.
 
 **6. Candidates.** Boolean NumPy masks over the cached catalog; the user's exclusions are read fresh from MySQL.
-Not rated, liked, saved or dismissed by the user (dismissals across all their runs); vote_count >= 20; not adult;
+Not rated, liked, saved, watched or dismissed by the user (dismissals across all their runs); vote_count >= 20; not adult;
 has genres; vote_average >= the user's minimum rating if set; origin country among the user's countries if set;
 the request's genre and year filters if given. A taste only claims movies with `cos(t_k, x) >= 0.2`.
 
@@ -390,7 +400,8 @@ the request's genre and year filters if given. A taste only claims movies with `
   The vote and minimum-rating filters don't apply (unreleased movies have almost no votes). Computed on every call
   and **never saved**, so page views don't add rows.
 - **Save** adds the movie to the saved list, which feeds back as +0.5.
-- **Dismiss** sets `recommendation.dismissed = 1`.
+- **Dismiss** sets `recommendation.dismissed = 1` in all the user's runs; un-dismiss sets it back to 0. Neither
+  touches `taste_changed_at` (the rendered run already hides dismissed rows), so the current run stays put.
 
 **9. Catalog cache.** Load `movie_genre`, `movie_country` and the movie columns (vote_average, vote_count,
 release_date, adult, popularity) once at API startup in FastAPI's lifespan. Cache the arrays in

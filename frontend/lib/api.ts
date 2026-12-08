@@ -1,11 +1,8 @@
-import { GENRES, MOCK_TODAY, MOVIES } from "./mock-data";
-import { recommend, type EngineInput } from "./mock-engine";
-import { DEMO_USERS } from "./mock-users";
-import { session } from "./session";
-import type { Movie, Recommendations, User } from "./types";
+import type { Genre, LoggedIn, Movie, Preferences, RatedMovie, Recommendations, User } from "./types";
 
-// Every backend call goes through this file. Right now each function reads mock data;
-// when the Python API is ready, replace the bodies with fetch(`${API_URL}/api/...`).
+// Every backend call goes through this file: the Python API (the backend's CLAUDE.md, "API contract").
+// Start it with `python -m movierec` in the repo root; set NEXT_PUBLIC_API_URL if it isn't on localhost:8000.
+const API = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/api`;
 
 // A non-2xx answer from the API. `message` is the text to show the user.
 export class ApiError extends Error {
@@ -17,92 +14,128 @@ export class ApiError extends Error {
   }
 }
 
-// Usernames: 3-30 letters, digits or underscores (the backend checks the same and answers 422).
+// Usernames: 3-30 letters, digits or underscores; passwords: 8-128 characters (the backend answers 422 otherwise).
 export const USERNAME = /^[A-Za-z0-9_]{3,30}$/;
+export const MIN_PASSWORD = 8;
+// Every seeded demo account (fake_...) has this password (the backend's scripts/seed_fake_users.py).
+export const DEMO_PASSWORD = "demo-password";
 
-// Real API: GET /api/users. Mock: the seeded demo users plus anyone who signed up on this browser.
-export async function listUsers(): Promise<User[]> {
-  const demo = DEMO_USERS.map(({ user_id, username }) => ({ user_id, username }));
-  const local = session.accounts().filter((a) => !demo.some((d) => d.user_id === a.user_id));
-  return [...demo, ...local];
+// The login token, set by lib/session.ts. Sent as `Authorization: Bearer <token>`.
+let token: string | null = null;
+let onExpired: (() => void) | null = null;
+export function setApiToken(next: string | null, expired: () => void) {
+  token = next;
+  onExpired = expired;
 }
 
-const findUser = async (username: string) =>
-  (await listUsers()).find((u) => u.username.toLowerCase() === username.toLowerCase());
-
-// Sign up. Real API: POST /api/users {username} -> 201 {user_id, username}, 409 if the name is taken.
-// Username only: there are no passwords anywhere (backend contract).
-export async function signUp(username: string): Promise<User> {
-  if (await findUser(username)) throw new ApiError(409, "That username's taken");
-  const ids = (await listUsers()).map((u) => u.user_id);
-  const user = { user_id: Math.max(99, ...ids) + 1, username };
-  session.signUp(user);
-  return user;
+async function call<T>(method: string, path: string, body?: unknown, messages: Record<number, string> = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(API + path, {
+      method,
+      cache: "no-store",
+      headers: {
+        ...(body !== undefined && { "Content-Type": "application/json" }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach the server. Is the API running (python -m movierec)?");
+  }
+  if (res.status === 401 && token && !path.startsWith("/login")) onExpired?.(); // logged out elsewhere, or expired
+  if (!res.ok) {
+    const detail = await res.json().then((j) => j.detail, () => null);
+    throw new ApiError(res.status, messages[res.status] ?? (typeof detail === "string" ? detail : "Something went wrong. Try again."));
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-// Log in. Real API: POST /api/login {username} -> {user_id, username}, 404 if no such user.
-export async function logIn(username: string): Promise<User> {
-  const user = await findUser(username);
-  if (!user) throw new ApiError(404, "No account with that name");
-  session.signIn(user);
-  return user;
+// --- accounts ---------------------------------------------------------------------------------------------
+
+// The seeded demo accounts, for the one-click buttons on /login. Real accounts are never listed.
+export const listUsers = () => call<User[]>("GET", "/users");
+
+// Sign up: 201 with a login token; 409 if the name is taken.
+export const signUp = (username: string, password: string) =>
+  call<LoggedIn>("POST", "/users", { username, password }, { 409: "That username's taken" });
+
+// Log in: a wrong password and an unknown username get the same 401.
+export const logIn = (username: string, password: string) =>
+  call<LoggedIn>("POST", "/login", { username, password }, { 401: "Wrong username or password" });
+
+export const logOutOfApi = () => call<void>("POST", "/logout");
+
+// --- catalog (open to everyone; with a token, movies carry the user's stars and flags) ---------------------
+
+let genres: Promise<Genre[]> | null = null;
+export function getGenres(): Promise<Genre[]> {
+  genres ??= call<Genre[]>("GET", "/genres").catch((e) => {
+    genres = null; // try again next time
+    throw e;
+  });
+  return genres;
 }
 
-const isReleased = (m: Movie) => m.release_date <= MOCK_TODAY;
+export const getTrending = (limit = 20) => call<Movie[]>("GET", `/movies/trending?limit=${limit}`);
 
-export async function getTrending(limit = 6): Promise<Movie[]> {
-  return MOVIES.filter(isReleased)
-    .sort((a, b) => b.rating_count - a.rating_count)
-    .slice(0, limit);
-}
-
-export async function getUpcoming(limit?: number): Promise<Movie[]> {
-  const upcoming = MOVIES.filter((m) => !isReleased(m)).sort((a, b) =>
-    a.release_date.localeCompare(b.release_date),
-  );
-  return limit ? upcoming.slice(0, limit) : upcoming;
-}
-
-// Real API: GET /api/users/:id/recommendations (the backend reads the user's ratings, saved, watched and
-// preferences itself). The mock runs a copy of the engine on the browser session instead.
-export function getRecommendations(user: EngineInput): Recommendations {
-  return recommend(MOVIES, GENRES, user, MOCK_TODAY);
-}
-
-// "Not tonight" on a pick. Real API: POST /api/users/:id/recommendations/:movie_id/dismiss (204). The engine
-// then leaves the movie out of every later run. Mock: kept in the browser session.
-export async function dismissRecommendation(userId: number, movieId: number): Promise<void> {
-  void userId;
-  session.setDismissed(movieId, true);
-}
-
-// Changing your mind about a "Not tonight" (Undo, or picking Save on a skipped movie).
-// PROPOSED, the backend doesn't have this yet: e.g. DELETE /api/users/:id/recommendations/:movie_id/dismiss
-// (204), which clears `recommendation.dismissed` for that user and movie. Until it exists this is mock only.
-export async function undismissRecommendation(userId: number, movieId: number): Promise<void> {
-  void userId;
-  session.setDismissed(movieId, false);
-}
+export const getUpcoming = (limit = 20) => call<Movie[]>("GET", `/movies/upcoming?limit=${limit}`);
 
 // Onboarding poster wall: the most popular released movies, the same for everyone. Popular titles are the
 // ones people have seen (Rashid et al., docs/research/cold-start-onboarding.md §2).
-// Real API: GET /api/movies/trending?limit=20
-export function getOnboardingMovies(limit = 20): Movie[] {
-  return MOVIES.filter(isReleased)
-    .sort((a, b) => b.rating_count - a.rating_count)
-    .slice(0, limit);
-}
+export const getOnboardingMovies = (limit = 20) => getTrending(limit);
 
 export async function getMovie(id: number): Promise<Movie | null> {
-  return MOVIES.find((m) => m.movie_id === id) ?? null;
+  try {
+    return await call<Movie>("GET", `/movies/${id}`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
 }
 
-export async function getSimilar(id: number, limit = 6): Promise<Movie[]> {
-  // Placeholder: released movies that share the most genres.
-  const movie = MOVIES.find((m) => m.movie_id === id);
-  if (!movie) return [];
-  const shared = (m: Movie) => m.genres.filter((g) => movie.genres.includes(g)).length;
-  return MOVIES.filter((m) => m.movie_id !== id && isReleased(m) && shared(m) > 0)
-    .sort((a, b) => shared(b) - shared(a) || (b.imdb_rating ?? 0) - (a.imdb_rating ?? 0))
-    .slice(0, limit);
-}
+export const getSimilar = (id: number, limit = 6) => call<Movie[]>("GET", `/movies/${id}/similar?limit=${limit}`);
+
+// --- the signed-in user's own data ------------------------------------------------------------------------
+
+const me = (userId: number) => `/users/${userId}`;
+
+// The engine's picks, grouped by taste. The backend reads the user's ratings, watchlist, watched movies,
+// dismissals and preferences itself, and makes a fresh run whenever any of them changed since the last one.
+export const getRecommendations = (userId: number) => call<Recommendations>("GET", `${me(userId)}/recommendations`);
+
+// Unreleased movies picked from the user's tastes, soonest first.
+export const getMyUpcoming = (userId: number, limit = 20) =>
+  call<Movie[]>("GET", `${me(userId)}/upcoming?limit=${limit}`);
+
+// "Not tonight" on a pick: no later run recommends it. DELETE undoes it (Undo, or Save on a skipped pick).
+export const dismissRecommendation = (userId: number, movieId: number) =>
+  call<void>("POST", `${me(userId)}/recommendations/${movieId}/dismiss`);
+export const undismissRecommendation = (userId: number, movieId: number) =>
+  call<void>("DELETE", `${me(userId)}/recommendations/${movieId}/dismiss`);
+
+// The watchlist is the backend's `saved` list. Lists come newest first.
+export const getWatchlist = (userId: number) => call<Movie[]>("GET", `${me(userId)}/saved`);
+export const addToWatchlist = (userId: number, movieId: number) =>
+  call<void>("POST", `${me(userId)}/saved`, { movie_id: movieId });
+export const removeFromWatchlist = (userId: number, movieId: number) =>
+  call<void>("DELETE", `${me(userId)}/saved/${movieId}`);
+
+// Watched: marking takes the movie off the watchlist; unmarking deletes the rating too (backend triggers).
+export const getWatched = (userId: number) => call<Movie[]>("GET", `${me(userId)}/watched`);
+export const markWatched = (userId: number, movieId: number) => call<void>("PUT", `${me(userId)}/watched/${movieId}`);
+export const unmarkWatched = (userId: number, movieId: number) =>
+  call<void>("DELETE", `${me(userId)}/watched/${movieId}`);
+
+// A rating marks the movie watched. Deleting it keeps the movie watched.
+export const getRatings = (userId: number) => call<RatedMovie[]>("GET", `${me(userId)}/ratings`);
+export const putRating = (userId: number, movieId: number, rating: number, review: string | null) =>
+  call<void>("PUT", `${me(userId)}/ratings/${movieId}`, { rating, review });
+export const deleteRating = (userId: number, movieId: number) =>
+  call<void>("DELETE", `${me(userId)}/ratings/${movieId}`);
+
+// Favorite genres, countries, minimum rating and the movies loved during onboarding (movie_ids).
+// PUT replaces all of them in one transaction.
+export const getPreferences = (userId: number) => call<Preferences>("GET", `${me(userId)}/preferences`);
+export const putPreferences = (userId: number, prefs: Preferences) =>
+  call<Preferences>("PUT", `${me(userId)}/preferences`, prefs);

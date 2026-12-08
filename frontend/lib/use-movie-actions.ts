@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MOCK_TODAY } from "./mock-data";
 import { isWatched, onWatchlist, session, useSession } from "./session";
 import type { Movie } from "./types";
 
@@ -24,7 +23,7 @@ export function useMovieActions(movie: Movie) {
 
   return {
     ready: s.ready,
-    released: movie.release_date <= MOCK_TODAY,
+    released: movie.is_released,
     onList: onWatchlist(s, id),
     watched,
     rating,

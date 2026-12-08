@@ -1,4 +1,4 @@
-import { dismissRecommendation, getRecommendations, undismissRecommendation } from "./api";
+import { getRecommendations } from "./api";
 import { onWatchlist, session, type Session } from "./session";
 import type { Movie, Taste } from "./types";
 
@@ -23,14 +23,10 @@ function reasonFor(t: Taste) {
 
 // Fresh picks from the engine, skipping movies already shown this visit. Tastes take turns (best of each
 // taste first, then the second best of each...), so two tastes like horror and romance alternate.
-export function nextPicks(s: Session, skip: Set<number>, count = PICKS_PER_BATCH): Pick[] {
-  const recs = getRecommendations({
-    ratings: s.ratings,
-    saved: s.watchlist,
-    watched: s.watched,
-    dismissed: s.dismissed,
-    favoriteGenres: s.favoriteGenres,
-  });
+// The backend leaves out rated, saved, watched, loved and dismissed movies, and starts a new run when any
+// of those changed, so asking again after a few choices gives picks that reflect them.
+export async function nextPicks(userId: number, skip: Set<number>, count = PICKS_PER_BATCH): Promise<Pick[]> {
+  const recs = await getRecommendations(userId);
   const out: Pick[] = [];
   const longest = Math.max(0, ...recs.tastes.map((t) => t.movies.length));
   for (let i = 0; i < longest && out.length < count; i++)
@@ -55,11 +51,11 @@ export function choiceOf(s: Session, movieId: number): Choice | null {
 // your mind never leaves a movie both saved and dismissed. Each step is idempotent, so Undo can replay it.
 export async function applyChoice(userId: number, movieId: number, from: Choice | null, to: Choice | null) {
   if (from === to) return;
-  if (from === "saved") session.setOnWatchlist(movieId, false); // DELETE .../saved/:movie_id
-  if (from === "skipped") await undismissRecommendation(userId, movieId);
-  if (from === "up" || from === "down") session.setWatched(movieId, false); // "Haven't seen it after all": the rating goes too
+  if (from === "saved") await session.setOnWatchlist(movieId, false); // DELETE .../saved/:movie_id
+  if (from === "skipped") await session.setDismissed(movieId, false); // DELETE .../dismiss
+  if (from === "up" || from === "down") await session.setWatched(movieId, false); // "Haven't seen it after all": the rating goes too
 
-  if (to === "saved") session.setOnWatchlist(movieId, true); // POST .../saved
-  if (to === "skipped") await dismissRecommendation(userId, movieId);
-  if (to === "up" || to === "down") session.rate(movieId, THUMB_STARS[to]); // PUT .../ratings/:movie_id
+  if (to === "saved") await session.setOnWatchlist(movieId, true); // POST .../saved
+  if (to === "skipped") await session.setDismissed(movieId, true); // POST .../dismiss
+  if (to === "up" || to === "down") await session.rate(movieId, THUMB_STARS[to]); // PUT .../ratings/:movie_id
 }

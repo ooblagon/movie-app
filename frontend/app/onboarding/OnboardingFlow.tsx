@@ -4,18 +4,17 @@ import { Check, Heart } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Poster } from "@/components/Poster";
-import { getOnboardingMovies } from "@/lib/api";
-import { GENRES } from "@/lib/mock-data";
+import { ApiError, getGenres, getOnboardingMovies } from "@/lib/api";
 import { session, useSession } from "@/lib/session";
 import { track } from "@/lib/track";
 import type { Movie } from "@/lib/types";
 
 // One static page, shown once, right after sign-up (FRONTEND_PLAN.md §6 "Onboarding").
-// Pick genres (saved as favorite genres) and tap movies you love (each saved as a 5-star rating).
+// Pick genres (saved as favorite genres) and tap movies you love (saved as liked movies: the engine counts
+// each like a 5-star rating until you rate it, and marks it watched). Both go in one PUT preferences.
 // Nothing on the page changes as you pick; the engine turns the picks into the first recommendations.
 
 const TARGET = 5; // soft goal: ~5 ratings already beat the non-personalized baseline (Kluver & Konstan)
-const WALL = getOnboardingMovies(); // the same popular, released movies for everyone
 
 export function OnboardingFlow() {
   const router = useRouter();
@@ -26,7 +25,27 @@ export function OnboardingFlow() {
 
   const [genres, setGenres] = useState<string[]>([]);
   const [loved, setLoved] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
   const startedAt = useRef(0);
+
+  // The genre chips and the poster wall: the same popular, released movies for everyone.
+  const [genreNames, setGenreNames] = useState<string[]>([]);
+  const [wall, setWall] = useState<Movie[]>([]);
+  useEffect(() => {
+    let live = true;
+    Promise.all([getGenres(), getOnboardingMovies()]).then(
+      ([g, wall]) => {
+        if (!live) return;
+        setGenreNames(g.map((x) => x.name));
+        setWall(wall);
+      },
+      () => live && setError("Couldn't load movies. Check that the API is running, then reload."),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Only for someone who just signed up. AuthGate sends signed-out visitors to /login; anyone already
   // onboarded goes straight on.
@@ -52,7 +71,7 @@ export function OnboardingFlow() {
     const id = movie.movie_id;
     const on = !loved.includes(id);
     setLoved(on ? [...loved, id] : loved.filter((x) => x !== id));
-    if (on) track("onboarding_movie_loved", { movie_id: id, position: WALL.indexOf(movie) });
+    if (on) track("onboarding_movie_loved", { movie_id: id, position: wall.indexOf(movie) });
   };
 
   const summary = () => ({
@@ -60,9 +79,17 @@ export function OnboardingFlow() {
     loved: loved.length,
     seconds: Math.round((Date.now() - startedAt.current) / 1000),
   });
-  const finish = () => {
+  const finish = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await session.finishOnboarding(genres, loved);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't save your picks. Try again.");
+      setBusy(false);
+      return;
+    }
     track("onboarding_finished", summary());
-    session.finishOnboarding(genres, loved);
     router.replace(next);
   };
   const skip = () => {
@@ -80,7 +107,7 @@ export function OnboardingFlow() {
           Pick 3 or more genres
         </h2>
         <ul className="mt-3 flex flex-wrap gap-2">
-          {GENRES.map((g) => {
+          {genreNames.map((g) => {
             const on = genres.includes(g);
             return (
               <li key={g}>
@@ -108,7 +135,7 @@ export function OnboardingFlow() {
           Tap movies you love
         </h2>
         <ul className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5">
-          {WALL.map((m) => (
+          {wall.map((m) => (
             <PosterPick
               key={m.movie_id}
               movie={m}
@@ -135,13 +162,18 @@ export function OnboardingFlow() {
               {loved.length >= TARGET ? `${loved.length} picked` : `${loved.length} of ${TARGET}`}
             </span>
           </div>
+          {error && (
+            <span role="alert" className="text-sm text-red-400">
+              {error}
+            </span>
+          )}
           <button type="button" onClick={skip} className="ml-auto whitespace-nowrap text-sm text-muted hover:text-foreground">
             Skip for now
           </button>
           <button
             type="button"
             onClick={finish}
-            disabled={!loved.length && !genres.length}
+            disabled={busy || (!loved.length && !genres.length)}
             className="rounded-md bg-foreground px-5 py-2 text-sm font-medium text-background hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-40"
           >
             Finish
@@ -161,7 +193,7 @@ function PosterPick({
   loved: boolean;
   onToggle: () => void;
 }) {
-  const year = movie.release_date.slice(0, 4);
+  const year = movie.release_date?.slice(0, 4);
   return (
     <li className="group relative motion-safe:animate-pop-in">
       <button

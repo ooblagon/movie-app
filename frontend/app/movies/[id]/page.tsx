@@ -5,7 +5,6 @@ import { MovieRow } from "@/components/MovieRow";
 import { Poster } from "@/components/Poster";
 import { getMovie, getSimilar } from "@/lib/api";
 import { formatDate, formatRuntime } from "@/lib/format";
-import { MOCK_TODAY } from "@/lib/mock-data";
 import { MovieActions } from "./MovieActions";
 
 // The movie ID is read inside <Suspense> so Next.js can prefetch one shared page shell
@@ -24,7 +23,7 @@ async function MovieDetails({ params }: Pick<PageProps<"/movies/[id]">, "params"
   if (!movie) notFound();
 
   const similar = await getSimilar(movie.movie_id);
-  const upcoming = movie.release_date > MOCK_TODAY;
+  const upcoming = !movie.is_released;
   const meta = [
     movie.runtime_min && formatRuntime(movie.runtime_min),
     movie.genres.join(", "),
@@ -39,7 +38,7 @@ async function MovieDetails({ params }: Pick<PageProps<"/movies/[id]">, "params"
         <div>
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
             {movie.title}{" "}
-            <span className="font-normal text-muted">{movie.release_date.slice(0, 4)}</span>
+            <span className="font-normal text-muted">{movie.release_date?.slice(0, 4)}</span>
           </h1>
           <p className="mt-2 text-sm text-muted">{meta.join(" · ")}</p>
 

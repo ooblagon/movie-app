@@ -8,7 +8,7 @@ import { session, useSession, type Session } from "@/lib/session";
 // - signed out, any page but /login and /signup -> /login?next=<that page>
 // - signed in and just signed up (needsOnboarding) -> /onboarding?next=...
 // - signed in, on /login or /signup -> next, or /
-// It's a convenience, not security: there are no passwords, and any client can act as any user (backend contract).
+// It's a convenience, not security: the backend checks the login token on every request (401/403).
 
 const AUTH_PAGES = ["/login", "/signup"];
 export const isAuthPage = (path: string) => AUTH_PAGES.includes(path);
