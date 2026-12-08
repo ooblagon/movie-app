@@ -7,8 +7,9 @@ their own pull requests; their design notes and screens are in `FRONTEND_PLAN.md
 
 Every feature traces back to a use case from the approved proposal:
 
-1. Fill out preferences (favorite genres, countries, minimum rating)
-2. Save and delete recommendations for future reference (save = add to the saved list, delete = dismiss)
+1. Fill out preferences (favorite genres, countries, minimum rating, and movies you loved, picked during onboarding)
+2. Save and delete recommendations for future reference (save = add to the saved list, the frontend's
+   "watchlist"; delete = dismiss, which can be undone). Movies can also be marked watched.
 3. Filter movies based on preferences (browse filters and personalized recommendations)
 4. Get information on when new suggested movies are released (upcoming list)
 
@@ -40,9 +41,10 @@ Every feature traces back to a use case from the approved proposal:
 
 ```
 frontend/  Next.js app in the browser (teammate's), npm run dev on port 3000
-    |  HTTP + JSON to http://localhost:8000/api/...; every call goes through frontend/lib/api.ts
+    |  HTTP + JSON to http://localhost:8000/api/...; every call goes through frontend/lib/api.ts,
+    |  which sends the login token as `Authorization: Bearer <token>`
     v
-movierec/api       FastAPI: routing, validation, JSON shapes only
+movierec/api       FastAPI: routing, validation, JSON shapes only; api/deps.py checks the token
     |
 movierec/services  every SQL statement lives here (plus the team's views/procedures in db/)
     |  PyMySQL, one connection per request
@@ -59,7 +61,13 @@ client.
 **MySQL is required.** Every service runs SQL. Without `config.ini`, endpoints that need the database return 503
 "Database not set up" and `/api/health` reports `"db": false`. Every movie list goes through one query,
 `services/cards.py` (`CARD_SELECT`): it joins genre and country names, the community rating and the user's own
-rating and saved row, and callers append their JOINs, WHERE, ORDER BY and LIMIT.
+rating, saved and watched rows and `is_released`, and callers append their JOINs, WHERE, ORDER BY and LIMIT.
+
+**Who is logged in.** `api/deps.py` turns the bearer token into the user: `MaybeMe` (guest or user, for movie
+endpoints), `Me` (must be logged in) and `UserId` (the `{user_id}` in the path must be the logged-in user, else
+403). Every `/api/users/{user_id}/...` endpoint takes `UserId`. Services raise `Unauthorized` (401), `Forbidden`
+(403), `NotFound` (404) or `Conflict` (409) from `services/__init__.py`; one `ServiceError` handler in
+`api/main.py` turns them into `{"detail": ...}`.
 
 ## Repo layout
 
@@ -70,8 +78,9 @@ movie-recommender/
 │   ├── __main__.py            # python -m movierec: runs uvicorn with host/port from config.ini
 │   ├── config.py              # reads config.ini
 │   ├── db.py                  # connect() and the get_db() FastAPI dependency
-│   ├── api/                   # main.py (app, CORS, lifespan, MySQL error handler) + routers
-│   ├── services/              # users, catalog, prefs, ratings, saved, recs + cards (the Movie query): all SQL
+│   ├── auth.py                # argon2id password hashing, login tokens and their SHA-256 hashes
+│   ├── api/                   # main.py (app, CORS, error handlers), deps.py (who is logged in), routers
+│   ├── services/              # users, catalog, prefs, ratings, saved, watched, recs, cards: all SQL
 │   └── engine/                # recommendation engine (NumPy)
 ├── frontend/                  # Next.js app, the frontend teammate's. DO NOT EDIT
 ├── FRONTEND_PLAN.md           # the frontend teammate's plan (screens, API wishes, image rules). DO NOT EDIT
@@ -90,11 +99,11 @@ engine in `movierec/engine/` was checked against it and gives identical picks.
 
 ## Commands
 
-The scripts are planned; create them as specified in this file.
+`export_snapshot.py` and `make_zip.py` are still planned; create them as specified in this file.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt   # fastapi[standard], PyMySQL[rsa], numpy, requests, python-dotenv, pytest
+pip install -r requirements.txt   # fastapi[standard], PyMySQL[rsa], argon2-cffi, numpy, requests, python-dotenv, pytest
 python scripts/setup_db.py        # build MySQL from db/ + data/, seed fake users, write config.ini
 python -m movierec                # API on port 8000; interactive docs at http://localhost:8000/docs
 pytest                            # runs against the movie_rec_test database
@@ -106,6 +115,7 @@ cd frontend && npm install && npm run dev   # the frontend, http://localhost:300
 ```
 
 `PyMySQL[rsa]` pulls in `cryptography`, which MySQL 8's default login method (`caching_sha2_password`) needs.
+`argon2-cffi` hashes the users' passwords.
 
 ## Configuration
 
@@ -186,6 +196,8 @@ Placeholder names; the team's `db/` wins wherever it differs.
 | 2003 can't connect | MySQL isn't running | 503 "Database unavailable" |
 | Anything else | A bug | 500; log the details, never return SQL |
 
+- Login errors aren't MySQL errors: a missing, unknown or expired token or a wrong password is 401 (with
+  `WWW-Authenticate: Bearer`), another user's `{user_id}` is 403. Both come from the `ServiceError` handler.
 - **Paging:** `limit` at most 50 (`Query(20, ge=1, le=50)`) plus `offset`; every `ORDER BY` ends with a unique key
   (`ORDER BY popularity DESC, movie_id`) so pages never shuffle.
 
@@ -254,8 +266,8 @@ own, it logs in as `movie_app` from `config.ini`; `--database NAME` seeds anothe
   from today). Taste pools come from SQL (relational division: movies having every genre of the taste); tastes
   with fewer than 25 recognizable movies aren't handed out, so every user gets 20-60 ratings.
 - **Logins:** every fake user's password is `demo-password` (`DEMO_PASSWORD`), hashed once and shared.
-- **Identifiable:** usernames start with `fake_`. `--reset` deletes those users with their ratings, saved movies
-  and preferences, then recreates them.
+- **Identifiable:** usernames start with `fake_`. `--reset` deletes those users, and through the cascades their
+  ratings, saved and watched movies, preferences, runs and logins, then recreates them.
 - **About 50 users**, each with 1-3 tastes (genre combinations) and 20-60 ratings: mostly 4-5 stars on movies that
   match their tastes, a few 3 stars, and some 1-2 stars on genres they avoid.
 - **Recognizable movies only:** rate movies with `vote_count >= 200` so demo lists look real.
@@ -264,7 +276,9 @@ own, it logs in as `movie_app` from `config.ini`; `--database NAME` seeds anothe
 - **Review text** is optional, short and template-based to match the stars; the engine ignores text.
 - `updated_at` values are spread over the past year.
 - **Named demo users** with obvious tastes: `fake_horror_romance` (two separate tastes), `fake_scifi_fan` (one
-  taste) and `fake_new_user` (favorite genres only, no ratings: the cold start).
+  taste) and `fake_new_user` (favorite genres only, no ratings: the cold start). These three are
+  `DEMO_USERNAMES` in `services/users.py`, the only accounts `GET /api/users` lists (the login page's demo
+  buttons).
 
 ## API contract (shared with the frontend teammate)
 
@@ -340,7 +354,8 @@ Shapes:
 
 The team's `engine_prototype.py` (local, not committed) implements this spec; the engine matches its behavior.
 
-**1. Signals.** Each rated or saved movie becomes a weight between -1 and +1: `w = (stars - 3) / 2`.
+**1. Signals.** Each rated, liked or saved movie becomes a weight between -1 and +1; for ratings,
+`w = (stars - 3) / 2`. Watched movies without a rating are no signal, only an exclusion.
 
 | Signal | Weight | Goes to |
 | --- | --- | --- |
@@ -350,6 +365,7 @@ The team's `engine_prototype.py` (local, not committed) implements this spec; th
 | Liked (onboarding pick), unrated | +1.0 | Taste vectors; a rating replaces it. Two similar picks make a taste |
 | Saved, unrated | +0.5 | Taste vectors; a rating or a like replaces it |
 | Favorite genre from preferences | +1.5 each, as a one-hot vector | Taste vectors, only while the user has fewer than 10 ratings |
+| Watched, unrated | none | Excluded from candidates |
 | Dismissed recommendation | none | Excluded from candidates |
 
 **2. Movie vectors.** One vector per movie with a number per genre (18), built from `movie_genre`: multi-hot,
@@ -400,6 +416,8 @@ the request's genre and year filters if given. A taste only claims movies with `
   The vote and minimum-rating filters don't apply (unreleased movies have almost no votes). Computed on every call
   and **never saved**, so page views don't add rows.
 - **Save** adds the movie to the saved list, which feeds back as +0.5.
+- **Like** (an onboarding pick, `user_movie_pref`) feeds back as +1.0 until the movie is rated.
+- **Watched** movies are never recommended (upcoming movies can't be watched yet).
 - **Dismiss** sets `recommendation.dismissed = 1` in all the user's runs; un-dismiss sets it back to 0. Neither
   touches `taste_changed_at` (the rendered run already hides dismissed rows), so the current run stays put.
 
@@ -442,7 +460,8 @@ Rust (`engine-rs/`, PyO3 + maturin) is optional. If built, it must:
 - Two divergent tastes: 10 Horror and 10 Romance films at 5 stars give two tastes, a 50/50 split and no hybrids at
   the top.
 - Movies resembling disliked genre pairings rank lower than without the dislikes.
-- Rated, saved and dismissed movies are never recommended; no movie appears twice.
+- Rated, liked, saved, watched and dismissed movies are never recommended; no movie appears twice.
+- Liked movies alone make tastes; a rating replaces a like.
 - The same inputs give the same output.
 - 3 favorite genres and no ratings give 3 tastes (34/33/33); after 10 ratings the favorites stop counting.
 - Narrow filters move leftover slots to other tastes without errors.
@@ -517,7 +536,13 @@ are the plan, not settled decisions.
   - saving twice is idempotent;
   - browse filters and paging;
   - `q = "' OR 1=1 --"` returns ordinary results;
-  - recommendations exclude rated, saved and dismissed movies;
+  - movie lists work for guests, and a bad token gets 401;
+  - onboarding picks round-trip through preferences, must exist and be released, and count as watched;
+  - watched: round trip, unreleased gets 400, watching takes a movie off the watchlist, rating marks it watched,
+    un-watching removes the rating;
+  - recommendations exclude rated, saved, watched and dismissed movies; undoing a dismissal brings the movie back
+    in the same run;
+  - `GET` recommendations makes a fresh run after a taste change, and not after a dismissal;
   - upcoming returns only future dates and saves no run;
   - the engine tests above.
 - Run `pytest` before calling any task done.
@@ -538,8 +563,9 @@ are the plan, not settled decisions.
 
 1. **Foundations:** `db.py`, `/api/health`, every contract endpoint stubbed with sample data in the right shape (so the
    frontend teammate can start), and the catalog loader. Gate: the frontend can call the stubs.
-2. **Data and users:** the full snapshot and `setup_db.py`, pseudo login, preferences, ratings, saved, browse,
-   and fake-user seeding. Gate: after a fresh setup, log in as a fake user and rate and save movies through the API.
+2. **Data and users:** the full snapshot and `setup_db.py`, password logins, preferences, ratings, saved,
+   watched, browse, and fake-user seeding. Gate: after a fresh setup, log in as a fake user and rate and save
+   movies through the API.
 3. **Recommendations:** the engine, recommendation endpoints, dismiss and upcoming. Gate: `fake_horror_romance`
    gets two taste rows split 50/50.
 4. **Polish and submission:** tests, tuning, the README, `make_zip.py` and a clean-machine run; optional Rust. Gate:
