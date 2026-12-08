@@ -7,7 +7,7 @@ engine has data and demos look real.
 Logs in as movie_app from config.ini. setup_db.py runs the same seed() with its own connection.
 Deterministic: a fixed random seed gives the same users and reviews every run (timestamps count back from today).
 Every fake username starts with fake_, so --reset can delete exactly those users; their ratings, saved movies,
-preferences and runs go with them through ON DELETE CASCADE.
+preferences, runs and logins go with them through ON DELETE CASCADE. They all share DEMO_PASSWORD.
 """
 import argparse
 import random
@@ -17,6 +17,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))  # so `python scripts/seed_fake_users.py` can import movierec
+
+from movierec import auth  # noqa: E402
+
+DEMO_PASSWORD = "demo-password"  # every fake user's password; the README lists it for graders
 
 SEED = 3200
 MIN_VOTES = 200  # rate recognizable movies only
@@ -148,9 +152,10 @@ def seed(conn, reset=False):
         cur.execute("SELECT genre_id, name FROM genre")
         genre_id = {r["name"]: r["genre_id"] for r in cur.fetchall()}
         counts = {"users": 0, "ratings": 0, "saved": 0}
+        password_hash = auth.hash_password(DEMO_PASSWORD)  # hashed once and shared: each hash takes ~0.1 s
         for user in plan_users(rng, cur):
-            cur.execute("INSERT INTO users (username, min_rating, created_at) VALUES (%s, %s, %s)",
-                        (user["username"], user["min_rating"], now - timedelta(days=365)))
+            cur.execute("INSERT INTO users (username, password_hash, min_rating, created_at) VALUES (%s, %s, %s, %s)",
+                        (user["username"], password_hash, user["min_rating"], now - timedelta(days=365)))
             user_id = cur.lastrowid
             ratings, saved = make_rows(rng, user, now)
             cur.executemany(

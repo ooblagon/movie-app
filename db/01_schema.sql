@@ -3,6 +3,7 @@
 DROP TABLE IF EXISTS recommendation;
 DROP TABLE IF EXISTS recommendation_run;
 DROP TABLE IF EXISTS saved;
+DROP TABLE IF EXISTS user_session;
 DROP TABLE IF EXISTS rating;
 DROP TABLE IF EXISTS user_country_pref;
 DROP TABLE IF EXISTS user_genre_pref;
@@ -17,8 +18,18 @@ DROP TABLE IF EXISTS dataset_meta;
 CREATE TABLE users (
     user_id     INT PRIMARY KEY AUTO_INCREMENT,
     username    VARCHAR(30) NOT NULL UNIQUE,
+    password_hash  VARCHAR(255) NOT NULL,  -- argon2id string: algorithm, settings, salt and hash
     min_rating  DECIMAL(3,1) CHECK (min_rating BETWEEN 0 AND 10),
     created_at  DATETIME DEFAULT now()
+);
+
+-- One row per login. The token itself is only ever in the client; this keeps its SHA-256 (hex)
+CREATE TABLE user_session (
+    token_hash  CHAR(64) PRIMARY KEY,
+    user_id     INT NOT NULL,
+    created_at  DATETIME DEFAULT now(),
+    expires_at  DATETIME NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
 );
 
 CREATE TABLE genre (

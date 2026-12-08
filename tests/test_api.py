@@ -51,38 +51,84 @@ def test_health(client):
     assert client.get("/api/health").json() == {"api": "ok", "db": True}
 
 
-def test_signup_then_login(client):
-    r = client.post("/api/users", json={"username": "zz_test_person"})
+PW = "correct horse"
+
+
+def signup(client, username, password=PW):
+    return client.post("/api/users", json={"username": username, "password": password})
+
+
+def bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_signup_logs_in_and_login_returns_a_new_token(client):
+    r = signup(client, "zz_test_person")
     assert r.status_code == 201
-    user = r.json()
-    assert client.post("/api/login", json={"username": "zz_test_person"}).json() == user
-    assert client.post("/api/login", json={"username": "ZZ_TEST_PERSON"}).json() == user  # case doesn't matter
-    assert user in client.get("/api/users").json()
+    first = r.json()
+    assert set(first) == {"user_id", "username", "token"}
+    again = client.post("/api/login", json={"username": "ZZ_TEST_PERSON", "password": PW}).json()  # any case
+    assert (again["user_id"], again["username"]) == (first["user_id"], "zz_test_person")
+    assert again["token"] != first["token"]
+    for token in (first["token"], again["token"]):  # both logins stay valid
+        assert client.get("/api/me", headers=bearer(token)).json() == {"user_id": first["user_id"],
+                                                                        "username": "zz_test_person"}
 
 
 def test_taken_username_is_409_in_any_case(client):
-    assert client.post("/api/users", json={"username": "zz_test_taken"}).status_code == 201
-    assert client.post("/api/users", json={"username": "zz_test_taken"}).status_code == 409
-    assert client.post("/api/users", json={"username": "ZZ_Test_Taken"}).status_code == 409
+    assert signup(client, "zz_test_taken").status_code == 201
+    assert signup(client, "zz_test_taken").status_code == 409
+    assert signup(client, "ZZ_Test_Taken").status_code == 409
 
 
-def test_login_unknown_username_is_404(client):
-    assert client.post("/api/login", json={"username": "zz_test_nobody"}).status_code == 404
+def test_wrong_password_and_unknown_user_get_the_same_401(client):
+    signup(client, "zz_test_pw")
+    wrong = client.post("/api/login", json={"username": "zz_test_pw", "password": "wrong password"})
+    unknown = client.post("/api/login", json={"username": "zz_test_nobody", "password": PW})
+    assert wrong.status_code == unknown.status_code == 401
+    assert wrong.json() == unknown.json() == {"detail": "Invalid username or password"}
+    assert wrong.headers["www-authenticate"] == "Bearer"
 
 
-def test_login_ignores_a_password(client):
-    client.post("/api/users", json={"username": "zz_test_pw"})
-    assert client.post("/api/login", json={"username": "zz_test_pw", "password": "x"}).status_code == 200
+def test_only_a_hash_is_stored(client, sql):
+    user = signup(client, "zz_test_hash").json()
+    stored = sql("SELECT password_hash FROM users WHERE user_id = %s", (user["user_id"],))[0]["password_hash"]
+    assert stored.startswith("$argon2id$") and PW not in stored
+    tokens = sql("SELECT token_hash FROM user_session WHERE user_id = %s", (user["user_id"],))
+    assert [t["token_hash"] for t in tokens] != [user["token"]] and len(tokens[0]["token_hash"]) == 64
 
 
 @pytest.mark.parametrize("username", ["ab", "x" * 31, "has space", "semi;colon", "", "émile"])
 def test_bad_usernames_are_422(client, username):
-    assert client.post("/api/users", json={"username": username}).status_code == 422
+    assert signup(client, username).status_code == 422
 
 
-def test_seeded_demo_users_exist(client):
-    names = {u["username"] for u in client.get("/api/users").json()}
-    assert {"fake_horror_romance", "fake_scifi_fan", "fake_new_user"} <= names
+@pytest.mark.parametrize("body", [{"username": "zz_test_short", "password": "1234567"},
+                                  {"username": "zz_test_long", "password": "x" * 129},
+                                  {"username": "zz_test_nopw"}])
+def test_bad_passwords_are_422(client, body):
+    assert client.post("/api/users", json=body).status_code == 422
+
+
+def test_seeded_demo_users_can_log_in(client):
+    for name in ("fake_horror_romance", "fake_scifi_fan", "fake_new_user"):
+        r = client.post("/api/login", json={"username": name, "password": "demo-password"})
+        assert r.status_code == 200 and r.json()["username"] == name
+
+
+def test_logout_ends_only_that_login(client):
+    signup(client, "zz_test_out")
+    a, b = (client.post("/api/login", json={"username": "zz_test_out", "password": PW}).json()["token"]
+            for _ in range(2))
+    assert client.post("/api/logout", headers=bearer(a)).status_code == 204
+    assert client.get("/api/me", headers=bearer(a)).status_code == 401
+    assert client.get("/api/me", headers=bearer(b)).status_code == 200
+
+
+def test_expired_login_is_401(client, sql):
+    user = signup(client, "zz_test_old").json()
+    sql("UPDATE user_session SET expires_at = now() - INTERVAL 1 SECOND WHERE user_id = %s", (user["user_id"],))
+    assert client.get("/api/me", headers=bearer(user["token"])).status_code == 401
 
 
 def test_delete_account_removes_everything(client, new_user, released, sql):
@@ -92,24 +138,46 @@ def test_delete_account_removes_everything(client, new_user, released, sql):
     client.put(f"/api/users/{uid}/preferences", json={"genre_ids": [27], "country_codes": ["US"]})
     client.post(f"/api/users/{uid}/recommendations")
     assert client.delete(f"/api/users/{uid}").status_code == 204
-    assert client.get(f"/api/users/{uid}/ratings").status_code == 404
+    assert client.get(f"/api/users/{uid}/ratings").status_code == 401  # the login went with the account
     left = sql("""SELECT (SELECT COUNT(*) FROM rating WHERE user_id = %s) + (SELECT COUNT(*) FROM saved WHERE user_id = %s)
                   + (SELECT COUNT(*) FROM user_genre_pref WHERE user_id = %s)
-                  + (SELECT COUNT(*) FROM recommendation_run WHERE user_id = %s) AS n""", (uid,) * 4)
+                  + (SELECT COUNT(*) FROM recommendation_run WHERE user_id = %s)
+                  + (SELECT COUNT(*) FROM user_session WHERE user_id = %s) AS n""", (uid,) * 5)
     assert left[0]["n"] == 0
 
 
-@pytest.mark.parametrize("method, path", [
-    ("get", "/api/users/0/preferences"), ("get", "/api/users/0/ratings"), ("get", "/api/users/0/saved"),
-    ("get", "/api/users/0/recommendations"), ("post", "/api/users/0/recommendations"),
-    ("get", "/api/users/0/upcoming"), ("delete", "/api/users/0"), ("get", "/api/movies?user_id=0"),
-    ("get", "/api/movies/trending?user_id=0"),
-])
-def test_unknown_user_is_404(client, method, path):
-    assert getattr(client, method)(path).status_code == 404
+USER_PATHS = [("get", "/preferences"), ("put", "/preferences"), ("get", "/ratings"), ("get", "/saved"),
+              ("post", "/saved"), ("get", "/recommendations"), ("post", "/recommendations"), ("get", "/upcoming"),
+              ("post", "/recommendations/1/dismiss"), ("delete", "/saved/1"), ("delete", "")]
 
 
-def test_non_integer_user_id_is_422(client):
+def call(client, method, path, **kwargs):
+    body = {"put": {"json": {}}, "post": {"json": {"movie_id": 1}}}.get(method, {})
+    return client.request(method.upper(), path, **body, **kwargs)
+
+
+@pytest.mark.parametrize("method, path", USER_PATHS)
+def test_user_endpoints_need_a_login(client, new_user, method, path):
+    uid = new_user()
+    assert call(client, method, f"/api/users/{uid}{path}", headers={"Authorization": ""}).status_code == 401
+    assert call(client, method, f"/api/users/{uid}{path}",
+                headers={"Authorization": "Bearer not-a-real-token"}).status_code == 401
+
+
+@pytest.mark.parametrize("method, path", USER_PATHS)
+def test_other_users_data_is_403(client, new_user, method, path):
+    other = new_user()
+    new_user()  # the client is now logged in as someone else
+    assert call(client, method, f"/api/users/{other}{path}").status_code == 403
+
+
+def test_movie_lists_are_open_to_guests_but_reject_a_bad_token(client):
+    assert client.get("/api/movies/trending", headers={"Authorization": ""}).status_code == 200
+    assert client.get("/api/movies/trending", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_non_integer_user_id_is_422(client, new_user):
+    new_user()
     assert client.get("/api/users/abc/saved").status_code == 422
 
 
@@ -232,8 +300,9 @@ def test_saved_list_flag_and_unsave(client, new_user, released):
     uid, movie = new_user(), released[0]
     client.post(f"/api/users/{uid}/saved", json={"movie_id": movie})
     assert ids(client.get(f"/api/users/{uid}/saved").json()) == [movie]
-    assert client.get(f"/api/movies/{movie}", params={"user_id": uid}).json()["is_saved"] is True
-    assert client.get(f"/api/movies/{movie}").json()["is_saved"] is False  # no user: never saved
+    assert client.get(f"/api/movies/{movie}").json()["is_saved"] is True
+    guest = client.get(f"/api/movies/{movie}", headers={"Authorization": ""}).json()
+    assert guest["is_saved"] is False and guest["user_stars"] is None
     assert client.delete(f"/api/users/{uid}/saved/{movie}").status_code == 204
     assert client.get(f"/api/users/{uid}/saved").json() == []
 
@@ -305,9 +374,9 @@ def test_genres_and_countries(client, sql):
 def test_user_fields_on_cards(client, new_user, released):
     uid = new_user()
     client.put(f"/api/users/{uid}/ratings/{released[0]}", json={"rating": 2})
-    m = client.get(f"/api/movies/{released[0]}", params={"user_id": uid}).json()
+    m = client.get(f"/api/movies/{released[0]}").json()
     assert m["user_stars"] == 2
-    trending = client.get("/api/movies/trending", params={"user_id": uid}).json()
+    trending = client.get("/api/movies/trending").json()
     assert {m["movie_id"]: m["user_stars"] for m in trending}.get(released[0]) == 2
 
 

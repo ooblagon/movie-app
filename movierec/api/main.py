@@ -40,7 +40,8 @@ def health():
 
 @app.exception_handler(ServiceError)
 def service_error(request, exc):
-    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None  # what HTTP expects with a 401
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=headers)
 
 
 MYSQL_ERRORS = {  # MySQL error number -> (HTTP status, message)

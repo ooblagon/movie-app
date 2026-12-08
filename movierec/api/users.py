@@ -1,27 +1,34 @@
-"""Sign up, log in (username only, no passwords), the user picker, and everything a user owns:
-preferences, ratings, saved movies."""
+"""Accounts (sign up, log in, log out, delete) and everything a user owns: preferences, ratings, saved movies.
+Every /users/{user_id}/... endpoint needs that user's login token."""
 from fastapi import APIRouter
 
-from movierec.api.deps import DB, UserId
-from movierec.api.models import Login, Movie, Preferences, RatedMovie, Rating, RatingIn, SaveIn, User
+from movierec.api.deps import DB, Me, Token, UserId
+from movierec.api.models import Login, Movie, Preferences, RatedMovie, Rating, RatingIn, SaveIn, Session, SignUp, User
 from movierec.services import prefs, ratings, saved, users
 
 router = APIRouter(tags=["users"])
 
 
-@router.post("/users", response_model=User, status_code=201)
-def signup(body: Login, conn: DB):
-    return users.signup(conn, body.username)
+@router.post("/users", response_model=Session, status_code=201)
+def signup(body: SignUp, conn: DB):
+    """Create an account; it comes back logged in."""
+    return users.signup(conn, body.username, body.password)
 
 
-@router.post("/login", response_model=User)
+@router.post("/login", response_model=Session)
 def login(body: Login, conn: DB):
-    return users.login(conn, body.username)
+    return users.login(conn, body.username, body.password)
 
 
-@router.get("/users", response_model=list[User])
-def list_users(conn: DB):
-    return users.all_users(conn)
+@router.post("/logout", status_code=204)
+def logout(me: Me, token: Token, conn: DB):
+    users.logout(conn, token.credentials)
+
+
+@router.get("/me", response_model=User)
+def whoami(me: Me):
+    """The user behind the token, e.g. to restore a login when the page reloads."""
+    return me
 
 
 @router.delete("/users/{user_id}", status_code=204)

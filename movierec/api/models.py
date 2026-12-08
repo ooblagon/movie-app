@@ -4,13 +4,26 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 
 
+Username = Field(pattern=r"^[A-Za-z0-9_]{3,30}$")
+
+
+class SignUp(BaseModel):
+    username: str = Username
+    password: str = Field(min_length=8, max_length=128)  # the cap keeps hashing cheap to refuse
+
+
 class Login(BaseModel):
-    username: str = Field(pattern=r"^[A-Za-z0-9_]{3,30}$")
+    username: str = Username
+    password: str = Field(min_length=1, max_length=128)
 
 
 class User(BaseModel):
     user_id: int
     username: str
+
+
+class Session(User):
+    token: str  # send back as `Authorization: Bearer <token>`
 
 
 class Genre(BaseModel):

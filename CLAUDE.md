@@ -30,8 +30,10 @@ Every feature traces back to a use case from the approved proposal:
   internet access for `pip`, plus whatever the frontend needs. Nothing may require an API key, a Rust toolchain or
   manual SQL to run.
 - All SQL is hand-written and parameterized. No ORM, no query builder (see SQL rules).
-- **No authentication.** Users sign up and log in with a username only (a "pseudo login"). There are no
-  passwords, emails, hashes, sessions or tokens anywhere; don't add any (confirmed with the frontend teammate).
+- **Real logins (decided 2026-12-07, replacing the earlier username-only "pseudo login"), to support
+  onboarding.** Passwords are hashed with argon2id (`movierec/auth.py`, `argon2-cffi`); only the hash is stored.
+  Logins are random bearer tokens whose SHA-256 is stored in `user_session`. Never store, log or return a password
+  or a raw token server-side. See "Users".
 - The database is filled from a TMDb snapshot plus **fake users and reviews** (see Seed data).
 
 ## Architecture
@@ -117,8 +119,11 @@ cd frontend && npm install && npm run dev   # the frontend, http://localhost:300
 
 Placeholder names; the team's `db/` wins wherever it differs.
 
-- `users(user_id PK, username UNIQUE, min_rating NULL CHECK 0-10, created_at)`: no password or email column;
-  the minimum-rating preference lives here
+- `users(user_id PK, username UNIQUE, password_hash VARCHAR(255) NOT NULL, min_rating NULL CHECK 0-10,
+  created_at)`: `password_hash` is the argon2id string (settings and salt included); the minimum-rating preference
+  lives here
+- `user_session(token_hash CHAR(64) PK, user_id, created_at, expires_at)`: one row per login, 30 days; the
+  SHA-256 of the token, never the token
 - `movie(movie_id PK = TMDb id, title, original_title, original_language, overview, release_date NULL, runtime_min
   NULL, popularity, vote_average, vote_count, poster_path, backdrop_path, logo_path, video_key, adult)`. Image
   fields are TMDb paths, not URLs. OMDb adds `imdb_id, imdb_rating, age_rating, awards` (NULL unless enriched).
@@ -217,15 +222,19 @@ def run_sql_file(conn, path):
     conn.commit()
 ```
 
-## Users: pseudo login, no passwords
+## Users: passwords and login tokens
 
-- `POST /api/users` with `{"username": "..."}` signs up (201, or 409 if the name is taken); `POST /api/login` with
-  the same body returns `{user_id, username}` (404 if unknown). Usernames are 3-30 characters (letters, digits,
-  underscore) and unique. Extra fields such as a password are ignored.
-- `GET /api/users` lists users so the frontend can offer a user picker; the fake users show up there.
-- `DELETE /api/users/{user_id}` deletes the account and, through the cascades, everything the user owns.
-- The frontend keeps `user_id` and puts it in the path of user-scoped endpoints. An unknown `user_id` returns 404.
-- Any client can act as any user. That is intended for a local class demo; say so in the README.
+- `POST /api/users` with `{username, password}` signs up and comes back logged in: 201 `{user_id, username, token}`,
+  409 if the name is taken. Usernames are 3-30 characters (letters, digits, underscore), unique in any case;
+  passwords 8-128 characters.
+- `POST /api/login` with `{username, password}` returns `{user_id, username, token}`. A wrong password and an
+  unknown username get the same 401 "Invalid username or password", and both take as long (a dummy hash is checked).
+- The client sends `Authorization: Bearer <token>` on every request. `GET /api/me` returns the user behind it (to
+  restore a login on reload); `POST /api/logout` ends that one login. Logins expire after 30 days.
+- `/api/users/{user_id}/...` endpoints need the token of that user: none, unknown or expired gives 401, another
+  user's id gives 403. `DELETE /api/users/{user_id}` deletes the account with everything it owns, logins included.
+- There is no user list any more (it would expose every account).
+- After a successful login, a hash made with older argon2 settings is re-hashed (`auth.needs_rehash`).
 
 ## Seed data: fake users and reviews
 
@@ -236,6 +245,7 @@ own, it logs in as `movie_app` from `config.ini`; `--database NAME` seeds anothe
 - **Deterministic:** a fixed random seed, so every run produces the same users and reviews (timestamps count back
   from today). Taste pools come from SQL (relational division: movies having every genre of the taste); tastes
   with fewer than 25 recognizable movies aren't handed out, so every user gets 20-60 ratings.
+- **Logins:** every fake user's password is `demo-password` (`DEMO_PASSWORD`), hashed once and shared.
 - **Identifiable:** usernames start with `fake_`. `--reset` deletes those users with their ratings, saved movies
   and preferences, then recreates them.
 - **About 50 users**, each with 1-3 tastes (genre combinations) and 20-60 ratings: mostly 4-5 stars on movies that
@@ -256,9 +266,10 @@ summary. FastAPI serves the live schema at `http://localhost:8000/docs` and `/op
 
 - Every path starts with `/api`. JSON with snake_case keys, dates as `YYYY-MM-DD`, timestamps as ISO 8601
   (`2026-12-05T16:51:29`), errors as `{"detail": "..."}`; invalid input gets FastAPI's 422.
-- CORS allows all origins (the frontend runs on port 3000). The API binds to `0.0.0.0`.
-- Every movie endpoint takes an optional `user_id` query parameter. With it, `user_stars` and `is_saved` are filled
-  in; without it they are null and false. An unknown `user_id` anywhere returns 404.
+- CORS allows all origins (the frontend runs on port 3000); logins use a header, not cookies, so no credentials
+  mode is needed. The API binds to `0.0.0.0`.
+- Movie endpoints are open to guests. With a valid `Authorization` header, `user_stars` and `is_saved` are filled
+  in for that user; without one they are null and false. A token that is sent but invalid or expired gets 401.
 - Genre filters take genre **names** (any case), the way the frontend shows them; an unknown name returns 404.
 
 Shapes:
@@ -276,10 +287,11 @@ Shapes:
 | Method and path | Input | Returns | Use case |
 | --- | --- | --- | --- |
 | `GET /api/health` | | `{"api": "ok", "db": true}` | |
-| `POST /api/users` | `{username}` | 201 `{user_id, username}`; 409 if taken | Sign up |
-| `POST /api/login` | `{username}` | `{user_id, username}`; 404 if unknown | Log in |
-| `GET /api/users` | | `[{user_id, username}]` | User picker |
-| `DELETE /api/users/{user_id}` | | 204 | Delete account |
+| `POST /api/users` | `{username, password}` | 201 `{user_id, username, token}`; 409 if taken | Sign up |
+| `POST /api/login` | `{username, password}` | `{user_id, username, token}`; 401 if wrong | Log in |
+| `POST /api/logout` | token | 204 | Log out |
+| `GET /api/me` | token | `{user_id, username}` | Restore login |
+| `DELETE /api/users/{user_id}` | token | 204 | Delete account |
 | `GET /api/genres` | | `[{genre_id, name}]` | 1 |
 | `GET /api/countries` | | `[{code, name}]` | 1 |
 | `GET /api/users/{user_id}/preferences` | | `Preferences` | 1 |
@@ -477,8 +489,9 @@ are the plan, not settled decisions.
   `zz_test_...` and delete them after each test, and read the movie ids they need with SQL, never hard-coded.
 - Engine tests use plain arrays.
 - Must pass:
-  - sign up then log in returns the same user; a taken username gets 409;
-  - an unknown user gets 404;
+  - sign up then log in returns the same user; a taken username gets 409; a wrong password gets 401;
+  - only the password's hash and the token's hash are stored;
+  - user endpoints without a token get 401, and another user's get 403;
   - a preferences round trip;
   - a rating PUT twice leaves one row; rating an unreleased movie gets 400;
   - saving twice is idempotent;
@@ -497,7 +510,7 @@ are the plan, not settled decisions.
   - requirements and the commands above;
   - how to start the frontend and point it at the API (instructions from the frontend teammate);
   - the demo users;
-  - the no-authentication note;
+  - the demo password for the fake users;
   - the TMDB credit.
 - Before submitting, a teammate runs the zip on a clean machine using only the README.
 

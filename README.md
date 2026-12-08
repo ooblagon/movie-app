@@ -23,7 +23,6 @@ recreates them). Demo users: `fake_horror_romance`, `fake_scifi_fan`, `fake_new_
 Tests use a separate, smaller database; build it once with
 `python scripts/setup_db.py --database movie_rec_test --sample --reset`, then run `pytest`.
 
-There is no authentication: you sign up and log in with just a username, and anyone can act as any user. That is
-intended for a local class demo.
+Accounts have passwords (stored only as argon2id hashes). Every fake user's password is `demo-password`.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
