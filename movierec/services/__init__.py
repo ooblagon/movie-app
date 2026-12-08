@@ -1,8 +1,5 @@
 """All database access. Every function takes `conn` first and returns plain dicts/lists in the API's shapes.
-
-While db/ doesn't exist, the bodies use fake_data instead of SQL. To switch a function to MySQL, replace its body
-(the docstring says what the SQL should do) and keep the signature and return shape; nothing else changes.
-"""
+Every SQL value is a %s parameter; tables, views and procedures are defined in db/."""
 
 
 class ServiceError(Exception):
@@ -16,11 +13,5 @@ class NotFound(ServiceError):
 
 
 class Conflict(ServiceError):
-    """E.g. a username that's already taken. With MySQL, a duplicate key (1062) gives the same 409."""
+    """E.g. a username that's already taken."""
     status = 409
-
-
-class Invalid(ServiceError):
-    """The request is well-formed but not allowed (e.g. rating an unreleased movie). With MySQL, a trigger or
-    procedure that runs SIGNAL SQLSTATE '45000' gives the same 400."""
-    status = 400

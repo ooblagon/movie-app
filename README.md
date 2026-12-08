@@ -17,8 +17,11 @@ cd frontend && npm install && npm run dev   # http://localhost:3000
 
 `setup_db.py` creates the `movie_rec` database from `db/` and the TMDb snapshot in `data/`, plus a `movie_app` MySQL
 login that the API uses. Add `--docker` if MySQL runs in Docker, `--host`/`--port` if it isn't on localhost:3306.
-Without `config.ini`, the API runs on a small in-memory fake dataset instead, so the frontend can call every
-endpoint without MySQL. Demo users: `fake_horror_romance`, `fake_scifi_fan`, `fake_new_user`.
+It also adds 50 fake users with ratings, reviews and saved movies (`python scripts/seed_fake_users.py --reset`
+recreates them). Demo users: `fake_horror_romance`, `fake_scifi_fan`, `fake_new_user`.
+
+Tests use a separate, smaller database; build it once with
+`python scripts/setup_db.py --database movie_rec_test --sample --reset`, then run `pytest`.
 
 There is no authentication: you sign up and log in with just a username, and anyone can act as any user. That is
 intended for a local class demo.

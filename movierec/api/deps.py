@@ -7,7 +7,7 @@ from pymysql.connections import Connection
 from movierec.db import get_db
 from movierec.services import users
 
-DB = Annotated[Connection | None, Depends(get_db)]  # None while running on fake data
+DB = Annotated[Connection, Depends(get_db)]
 
 
 def existing_user(user_id: int, conn: DB) -> int:
