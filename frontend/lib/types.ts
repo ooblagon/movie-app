@@ -23,6 +23,21 @@ export type User = {
   username: string;
 };
 
+// GET /api/users/:id/recommendations. The engine groups picks into "tastes"; each becomes a home row.
+// `because` lists up to two titles that formed the taste (empty when only favorite genres did).
+export type Taste = {
+  taste_no: number;
+  label: string; // the taste's main genres, e.g. "Horror · Sci-fi"
+  because: string[];
+  movies: (Movie & { score: number })[];
+};
+
+export type Recommendations = {
+  run_id: number;
+  created_at: string;
+  tastes: Taste[];
+};
+
 export type Rating = {
   movie_id: number;
   rating: number; // 1–5

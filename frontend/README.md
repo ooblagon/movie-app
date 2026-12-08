@@ -1,6 +1,6 @@
 # Movie Recommender: front end
 
-Next.js web app for the CS3200 movie recommender. Netflix-style: a featured banner with autoplaying clips, landscape movie cards that open a hover card with a clip, and a 1–5 star rating system with reviews. Guests can browse everything; saving and rating need an account.
+Next.js web app for the CS3200 movie recommender. Netflix-style: a featured banner with autoplaying clips, landscape movie cards that open a hover card with a clip, and a 1–5 star rating system with reviews. Signed-in only: log in or sign up with a username (no passwords), or pick a demo user on the login page.
 
 Design decisions, every screen and the API the front end expects are in [`../FRONTEND_PLAN.md`](../FRONTEND_PLAN.md).
 

@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { Bookmark, Star } from "lucide-react";
+import { Bookmark, Check, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { MOCK_TODAY } from "@/lib/mock-data";
 import { formatDate } from "@/lib/format";
-import { session, useSession } from "@/lib/session";
+import { useMovieActions } from "@/lib/use-movie-actions";
 import type { Movie } from "@/lib/types";
 import { HoverCard, placeHoverCard, type HoverPhase, type Placement } from "./HoverCard";
-import { useSignInPrompt } from "./SignInPrompt";
+import { StarRating } from "./StarRating";
 import { Thumbnail } from "./Thumbnail";
 
 // How long the pointer has to rest on a card before the hover card opens (so sweeping the mouse
@@ -23,16 +22,13 @@ const CLOSE_DELAY_MS = 80;
 // Shown on hover (and always on touch screens, which have no hover).
 const onHover = "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100";
 
-// Landscape movie card: 16:9 art with the title on it, then year/genre (or release date) and, if
-// you've rated it, your stars (shown, not editable: rating happens on the movie's page).
+// Landscape movie card: 16:9 art with the title on it, then year/genre (or release date).
+// Watchlist and Watched buttons sit on the art; once you mark it watched, your stars appear under it.
 // On desktop, resting on it opens a bigger hover card above the page that plays a clip (HoverCard).
 export function MovieCard({ movie }: { movie: Movie }) {
-  const { user, saved, ratings } = useSession();
-  const prompt = useSignInPrompt();
-
-  const isSaved = saved.includes(movie.movie_id);
-  const myRating = ratings[movie.movie_id] ?? null;
-  const upcoming = movie.release_date > MOCK_TODAY;
+  const actions = useMovieActions(movie);
+  const { onList, watched, rating, armed, released } = actions;
+  const upcoming = !released;
 
   const art = useRef<HTMLDivElement>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -108,9 +104,6 @@ export function MovieCard({ movie }: { movie: Movie }) {
     [],
   );
 
-  const toggleSave = () =>
-    user ? session.toggleSaved(movie.movie_id) : prompt(`Sign in to save ${movie.title}`);
-
   return (
     <div onMouseEnter={enter} onMouseMove={move} onMouseLeave={leave} className="group relative w-full">
       <div ref={art} className="relative rounded-lg">
@@ -130,16 +123,38 @@ export function MovieCard({ movie }: { movie: Movie }) {
           </span>
         )}
 
-        <button
-          type="button"
-          onClick={toggleSave}
-          aria-label={isSaved ? `Remove ${movie.title} from saved` : `Save ${movie.title}`}
-          aria-pressed={isSaved}
-          title={isSaved ? "Saved" : "Save"}
-          className={`absolute right-2 top-2 rounded-md bg-black/60 p-1.5 hover:bg-black/80 ${isSaved ? "" : onHover}`}
-        >
-          <Bookmark size={16} className={isSaved ? "fill-foreground" : ""} />
-        </button>
+        <div className="absolute right-2 top-2 flex gap-1.5">
+          {released && (
+            <button
+              type="button"
+              onClick={actions.toggleWatched}
+              aria-label={
+                armed
+                  ? `Click again to remove your rating and unmark ${movie.title}`
+                  : watched
+                    ? `Unmark ${movie.title} as watched`
+                    : `Mark ${movie.title} as watched`
+              }
+              aria-pressed={watched}
+              title={armed ? "Click again to remove your rating" : watched ? "Watched" : "Mark as watched"}
+              className={`rounded-md p-1.5 transition-colors ${
+                armed ? "bg-red-500/90 hover:bg-red-500" : "bg-black/60 hover:bg-black/80"
+              } ${watched ? "" : onHover}`}
+            >
+              {armed ? <X size={16} /> : <Check size={16} className={watched ? "text-emerald-400" : ""} strokeWidth={watched ? 3 : 2} />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={actions.toggleWatchlist}
+            aria-label={onList ? `Remove ${movie.title} from your watchlist` : `Add ${movie.title} to your watchlist`}
+            aria-pressed={onList}
+            title={onList ? "On your watchlist" : "Add to watchlist"}
+            className={`rounded-md bg-black/60 p-1.5 hover:bg-black/80 ${onList ? "" : onHover}`}
+          >
+            <Bookmark size={16} className={onList ? "fill-foreground" : ""} />
+          </button>
+        </div>
       </div>
 
       <div className="mt-2 flex min-h-6 items-center justify-between gap-2">
@@ -148,12 +163,10 @@ export function MovieCard({ movie }: { movie: Movie }) {
             ? formatDate(movie.release_date)
             : `${movie.release_date.slice(0, 4)} · ${movie.genres.slice(0, 2).join(", ")}`}
         </p>
-        {myRating !== null && (
-          <span className="flex shrink-0 items-center gap-1 text-xs text-muted" title={`You rated it ${myRating} out of 5`}>
-            <Star size={12} className="fill-star text-star" aria-hidden />
-            <span className="sr-only">Your rating:</span>
-            {myRating}
-          </span>
+        {watched && released && (
+          <div className="-my-1 shrink-0 motion-safe:animate-pop-in">
+            <StarRating value={rating} onChange={actions.rate} label={movie.title} />
+          </div>
         )}
       </div>
 

@@ -1,12 +1,6 @@
-import { getRecommendations, getTrending, getUpcoming } from "@/lib/api";
-import { HomeContent } from "./HomeContent";
+import { Home } from "./Home";
 
-export default async function HomePage() {
-  const [trending, upcoming, recommended] = await Promise.all([
-    getTrending(10),
-    getUpcoming(6),
-    getRecommendations(),
-  ]);
-
-  return <HomeContent trending={trending} upcoming={upcoming} recommended={recommended} />;
+// Signed-in only (AuthGate). Picks are per user, so they're made in the browser once it knows who's signed in.
+export default function HomePage() {
+  return <Home />;
 }
