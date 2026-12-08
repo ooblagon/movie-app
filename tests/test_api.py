@@ -4,9 +4,9 @@ from datetime import date
 import pytest
 
 TODAY = date.today().isoformat()
-MOVIE_KEYS = {"movie_id", "tmdb_id", "title", "release_date", "runtime_min", "overview", "genres", "countries",
+MOVIE_KEYS = {"movie_id", "tmdb_id", "title", "release_date", "is_released", "runtime_min", "overview", "genres", "countries",
               "poster_path", "backdrop_path", "logo_path", "video_key", "vote_average", "vote_count", "imdb_rating",
-              "age_rating", "awards", "avg_rating", "rating_count", "user_stars", "is_saved"}
+              "age_rating", "awards", "avg_rating", "rating_count", "user_stars", "is_saved", "is_watched"}
 
 
 def ids(movies):
@@ -110,6 +110,12 @@ def test_bad_passwords_are_422(client, body):
     assert client.post("/api/users", json=body).status_code == 422
 
 
+def test_user_list_is_only_the_demo_accounts(client):
+    signup(client, "zz_test_private")
+    names = [u["username"] for u in client.get("/api/users", headers={"Authorization": ""}).json()]
+    assert names == ["fake_horror_romance", "fake_new_user", "fake_scifi_fan"]
+
+
 def test_seeded_demo_users_can_log_in(client):
     for name in ("fake_horror_romance", "fake_scifi_fan", "fake_new_user"):
         r = client.post("/api/login", json={"username": name, "password": "demo-password"})
@@ -148,7 +154,9 @@ def test_delete_account_removes_everything(client, new_user, released, sql):
 
 USER_PATHS = [("get", "/preferences"), ("put", "/preferences"), ("get", "/ratings"), ("get", "/saved"),
               ("post", "/saved"), ("get", "/recommendations"), ("post", "/recommendations"), ("get", "/upcoming"),
-              ("post", "/recommendations/1/dismiss"), ("delete", "/saved/1"), ("delete", "")]
+              ("post", "/recommendations/1/dismiss"), ("delete", "/recommendations/1/dismiss"),
+              ("delete", "/saved/1"), ("get", "/watched"), ("put", "/watched/1"), ("delete", "/watched/1"),
+              ("delete", "")]
 
 
 def call(client, method, path, **kwargs):
@@ -421,6 +429,8 @@ def test_guest_upcoming(client):
     items = client.get("/api/movies/upcoming", params={"limit": 50}).json()
     dates = [m["release_date"] for m in items]
     assert items and all(d > TODAY for d in dates) and dates == sorted(dates)
+    assert not any(m["is_released"] for m in items)
+    assert all(m["is_released"] for m in client.get("/api/movies/trending").json())
     horror = client.get("/api/movies/upcoming", params={"genres": "Horror, sci-fi"}).json()
     assert all({"Horror", "Sci-fi"} & set(m["genres"]) for m in horror)
     assert client.get("/api/movies/upcoming", params={"genres": "Horror,Nope"}).status_code == 404
@@ -565,3 +575,76 @@ def test_upcoming_excludes_saved(client, new_user):
     first = client.get(f"/api/users/{uid}/upcoming").json()[0]["movie_id"]
     client.post(f"/api/users/{uid}/saved", json={"movie_id": first})
     assert first not in ids(client.get(f"/api/users/{uid}/upcoming").json())
+
+
+# --- watched -------------------------------------------------------------------------------------------------
+
+def test_watched_round_trip_and_flag(client, new_user, released):
+    uid, movie = new_user(), released[0]
+    for _ in range(2):  # idempotent
+        assert client.put(f"/api/users/{uid}/watched/{movie}").status_code == 204
+    assert ids(client.get(f"/api/users/{uid}/watched").json()) == [movie]
+    assert client.get(f"/api/movies/{movie}").json()["is_watched"] is True
+    assert client.delete(f"/api/users/{uid}/watched/{movie}").status_code == 204
+    assert client.get(f"/api/users/{uid}/watched").json() == []
+
+
+def test_watched_must_be_released_and_exist(client, new_user, unreleased):
+    uid = new_user()
+    r = client.put(f"/api/users/{uid}/watched/{unreleased[0]}")
+    assert r.status_code == 400 and r.json() == {"detail": "Can't mark a movie watched before it's out"}
+    assert client.put(f"/api/users/{uid}/watched/0").status_code == 404
+
+
+def test_watching_takes_a_movie_off_the_watchlist(client, new_user, released):
+    uid, movie = new_user(), released[0]
+    client.post(f"/api/users/{uid}/saved", json={"movie_id": movie})
+    client.put(f"/api/users/{uid}/watched/{movie}")
+    assert client.get(f"/api/users/{uid}/saved").json() == []
+
+
+def test_rating_marks_watched_and_leaves_the_watchlist(client, new_user, released):
+    uid, movie = new_user(), released[0]
+    client.post(f"/api/users/{uid}/saved", json={"movie_id": movie})
+    client.put(f"/api/users/{uid}/ratings/{movie}", json={"rating": 4})
+    rows = client.get(f"/api/users/{uid}/watched").json()
+    assert ids(rows) == [movie] and rows[0]["user_stars"] == 4
+    assert client.get(f"/api/users/{uid}/saved").json() == []
+
+
+def test_removing_a_rating_keeps_it_watched_but_unwatching_removes_the_rating(client, new_user, released):
+    uid, a, b = new_user(), released[0], released[1]
+    for movie in (a, b):
+        client.put(f"/api/users/{uid}/ratings/{movie}", json={"rating": 5, "review": "Great."})
+    client.delete(f"/api/users/{uid}/ratings/{a}")
+    assert set(ids(client.get(f"/api/users/{uid}/watched").json())) == {a, b}
+    client.delete(f"/api/users/{uid}/watched/{b}")
+    assert client.get(f"/api/users/{uid}/ratings").json() == []
+    assert ids(client.get(f"/api/users/{uid}/watched").json()) == [a]
+
+
+def test_onboarding_picks_count_as_watched(client, new_user, released):
+    uid = new_user()
+    client.put(f"/api/users/{uid}/preferences", json={"movie_ids": released[:2]})
+    assert set(ids(client.get(f"/api/users/{uid}/watched").json())) == set(released[:2])
+
+
+def test_watched_movies_are_never_recommended(client, new_user, only_genre):
+    uid = new_user()
+    horror = only_genre("Horror")
+    client.put(f"/api/users/{uid}/preferences", json={"genre_ids": [27]})
+    first = recommended(client.get(f"/api/users/{uid}/recommendations").json())
+    client.put(f"/api/users/{uid}/watched/{first[0]}")
+    assert first[0] not in recommended(client.get(f"/api/users/{uid}/recommendations").json())
+    assert horror  # sanity: the catalog has horror movies
+
+
+def test_undismiss_brings_a_movie_back_in_the_same_run(client, new_user):
+    uid = new_user()
+    run = client.get(f"/api/users/{uid}/recommendations").json()
+    movie = recommended(run)[0]
+    client.post(f"/api/users/{uid}/recommendations/{movie}/dismiss")
+    assert client.delete(f"/api/users/{uid}/recommendations/{movie}/dismiss").status_code == 204
+    again = client.get(f"/api/users/{uid}/recommendations").json()
+    assert again["run_id"] == run["run_id"] and recommended(again)[0] == movie
+    assert client.delete(f"/api/users/{uid}/recommendations/0/dismiss").status_code == 404

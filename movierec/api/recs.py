@@ -28,7 +28,14 @@ def new_recommendations(user_id: UserId, conn: DB, genre: str | None = None, cou
 
 @router.post("/users/{user_id}/recommendations/{movie_id}/dismiss", status_code=204)
 def dismiss(user_id: UserId, movie_id: int, conn: DB):
+    """"Not tonight": no later run recommends it."""
     recs.dismiss(conn, user_id, movie_id)
+
+
+@router.delete("/users/{user_id}/recommendations/{movie_id}/dismiss", status_code=204)
+def undismiss(user_id: UserId, movie_id: int, conn: DB):
+    """Undo a dismissal."""
+    recs.dismiss(conn, user_id, movie_id, dismissed=False)
 
 
 @router.get("/users/{user_id}/upcoming", response_model=list[Movie])

@@ -62,18 +62,22 @@ def upcoming(conn, user_id, limit):
                  ids)
 
 
-def dismiss(conn, user_id, movie_id):
-    """Marks the movie dismissed in every run of the user's, so no later run picks it again."""
+def dismiss(conn, user_id, movie_id, dismissed=True):
+    """Marks the movie dismissed (or, with dismissed=False, not dismissed: the Undo of a "Not tonight") in every
+    run of the user's. The latest run is kept either way: it hides dismissed rows when shown, so an Undo brings
+    the movie back in place, and later runs leave dismissed movies out."""
     catalog_service.require_movie(conn, movie_id)
     with conn.cursor() as cur:
         cur.execute("""UPDATE recommendation r JOIN recommendation_run rr ON rr.run_id = r.run_id
-                       SET r.dismissed = 1 WHERE rr.user_id = %s AND r.movie_id = %s""", (user_id, movie_id))
+                       SET r.dismissed = %s WHERE rr.user_id = %s AND r.movie_id = %s""",
+                    (int(dismissed), user_id, movie_id))
     conn.commit()
 
 
 def _user_input(conn, user_id):
-    """Everything the engine needs about the user, in one query: ratings, saved movies, liked (onboarding) movies
-    and dismissed movies (across all their runs), tagged by kind. The other preferences come from prefs.get."""
+    """Everything the engine needs about the user, in one query: ratings, saved, liked (onboarding), watched and
+    dismissed movies (dismissals across all their runs), tagged by kind. The other preferences come from
+    prefs.get."""
     with conn.cursor() as cur:
         cur.execute("""
             SELECT 'rating' AS kind, movie_id, rating FROM rating WHERE user_id = %s
@@ -82,15 +86,18 @@ def _user_input(conn, user_id):
             UNION ALL
             SELECT 'liked', movie_id, NULL FROM user_movie_pref WHERE user_id = %s
             UNION ALL
+            SELECT 'watched', movie_id, NULL FROM watched WHERE user_id = %s
+            UNION ALL
             SELECT DISTINCT 'dismissed', r.movie_id, NULL
               FROM recommendation r JOIN recommendation_run rr ON rr.run_id = r.run_id
-             WHERE rr.user_id = %s AND r.dismissed = 1""", (user_id,) * 4)
+             WHERE rr.user_id = %s AND r.dismissed = 1""", (user_id,) * 5)
         rows = cur.fetchall()
     p = prefs.get(conn, user_id)
     return engine.UserInput(
         ratings={r["movie_id"]: r["rating"] for r in rows if r["kind"] == "rating"},
         saved={r["movie_id"] for r in rows if r["kind"] == "saved"},
         liked={r["movie_id"] for r in rows if r["kind"] == "liked"},
+        watched={r["movie_id"] for r in rows if r["kind"] == "watched"},
         dismissed={r["movie_id"] for r in rows if r["kind"] == "dismissed"},
         favorite_genres=p["genre_ids"],
         min_rating=p["min_rating"],

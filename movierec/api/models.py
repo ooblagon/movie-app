@@ -48,6 +48,7 @@ class Movie(BaseModel):
     tmdb_id: int | None
     title: str
     release_date: date | None
+    is_released: bool            # release_date is today or earlier (MySQL's CURDATE()), or unknown
     runtime_min: int | None
     overview: str | None
     genres: list[str]
@@ -65,6 +66,7 @@ class Movie(BaseModel):
     rating_count: int
     user_stars: int | None = None
     is_saved: bool = False
+    is_watched: bool = False
 
 
 class MoviePage(BaseModel):

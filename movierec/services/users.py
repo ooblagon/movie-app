@@ -3,6 +3,11 @@ import pymysql
 
 from movierec import auth
 from movierec.services import Conflict, Unauthorized
+from movierec.services.cards import placeholders
+
+# The seeded demo accounts the login page offers as one-click buttons (scripts/seed_fake_users.py; their password
+# is DEMO_PASSWORD there). Real accounts are never listed.
+DEMO_USERNAMES = ("fake_horror_romance", "fake_scifi_fan", "fake_new_user")
 
 
 def signup(conn, username, password):
@@ -32,6 +37,13 @@ def login(conn, username, password):
             cur.execute("UPDATE users SET password_hash = %s WHERE user_id = %s",
                         (auth.hash_password(password), row["user_id"]))
     return {"user_id": row["user_id"], "username": row["username"], "token": _start_session(conn, row["user_id"])}
+
+
+def demo_users(conn):
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT user_id, username FROM users WHERE username IN ({placeholders(DEMO_USERNAMES)})"
+                    " ORDER BY username", DEMO_USERNAMES)
+        return cur.fetchall()
 
 
 def _start_session(conn, user_id):

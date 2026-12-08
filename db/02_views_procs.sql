@@ -4,6 +4,14 @@
 DROP TRIGGER IF EXISTS rating_released_insert;
 DROP TRIGGER IF EXISTS rating_released_update;
 DROP TRIGGER IF EXISTS movie_pref_released_insert;
+DROP TRIGGER IF EXISTS watched_released_insert;
+DROP TRIGGER IF EXISTS rating_marks_watched;
+DROP TRIGGER IF EXISTS movie_pref_marks_watched;
+DROP TRIGGER IF EXISTS watched_leaves_watchlist;
+DROP TRIGGER IF EXISTS unwatched_drops_rating;
+DROP TRIGGER IF EXISTS watched_taste_insert;
+DROP TRIGGER IF EXISTS watched_taste_delete;
+DROP PROCEDURE IF EXISTS sp_mark_watched;
 DROP PROCEDURE IF EXISTS sp_check_released;
 DROP TRIGGER IF EXISTS rating_taste_insert;
 DROP TRIGGER IF EXISTS rating_taste_update;
@@ -51,7 +59,42 @@ BEGIN
     CALL sp_check_released(NEW.movie_id, 'Pick movies that are already out');
 END //
 
--- Taste tracking: anything that changes what the engine sees about a user (ratings, saved movies, preferences)
+-- Watched: you can only have seen a released movie.
+CREATE TRIGGER watched_released_insert BEFORE INSERT ON watched
+FOR EACH ROW
+BEGIN
+    CALL sp_check_released(NEW.movie_id, 'Can''t mark a movie watched before it''s out');
+END //
+
+-- Marks a movie watched; already watched keeps the first watched_at.
+CREATE PROCEDURE sp_mark_watched(IN p_user_id INT, IN p_movie_id INT)
+BEGIN
+    INSERT INTO watched (user_id, movie_id) VALUES (p_user_id, p_movie_id)
+    ON DUPLICATE KEY UPDATE watched_at = watched_at;
+END //
+
+-- Rating a movie, or loving it during onboarding, means you've seen it.
+CREATE TRIGGER rating_marks_watched AFTER INSERT ON rating
+FOR EACH ROW CALL sp_mark_watched(NEW.user_id, NEW.movie_id) //
+
+CREATE TRIGGER movie_pref_marks_watched AFTER INSERT ON user_movie_pref
+FOR EACH ROW CALL sp_mark_watched(NEW.user_id, NEW.movie_id) //
+
+-- A watched movie comes off the watchlist.
+CREATE TRIGGER watched_leaves_watchlist AFTER INSERT ON watched
+FOR EACH ROW
+BEGIN
+    DELETE FROM saved WHERE user_id = NEW.user_id AND movie_id = NEW.movie_id;
+END //
+
+-- Un-watching takes the rating (and its review) with it. Deleting only the rating keeps the movie watched.
+CREATE TRIGGER unwatched_drops_rating AFTER DELETE ON watched
+FOR EACH ROW
+BEGIN
+    DELETE FROM rating WHERE user_id = OLD.user_id AND movie_id = OLD.movie_id;
+END //
+
+-- Taste tracking: anything that changes what the engine sees about a user (ratings, saved and watched movies, preferences)
 -- stamps users.taste_changed_at, so GET recommendations knows its latest run is out of date. AFTER triggers, so a
 -- rejected write changes nothing. Foreign-key cascades don't fire triggers, so deleting a user stays quiet.
 CREATE PROCEDURE sp_touch_taste(IN p_user_id INT)
@@ -90,6 +133,12 @@ CREATE TRIGGER user_movie_pref_taste_insert AFTER INSERT ON user_movie_pref
 FOR EACH ROW CALL sp_touch_taste(NEW.user_id) //
 
 CREATE TRIGGER user_movie_pref_taste_delete AFTER DELETE ON user_movie_pref
+FOR EACH ROW CALL sp_touch_taste(OLD.user_id) //
+
+CREATE TRIGGER watched_taste_insert AFTER INSERT ON watched
+FOR EACH ROW CALL sp_touch_taste(NEW.user_id) //
+
+CREATE TRIGGER watched_taste_delete AFTER DELETE ON watched
 FOR EACH ROW CALL sp_touch_taste(OLD.user_id) //
 
 -- The minimum rating lives on users itself, so a BEFORE UPDATE trigger stamps the same row.

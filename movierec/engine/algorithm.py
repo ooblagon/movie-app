@@ -14,6 +14,7 @@ class UserInput:
     ratings: dict[int, int] = field(default_factory=dict)   # movie_id -> stars (1-5)
     saved: set[int] = field(default_factory=set)
     liked: set[int] = field(default_factory=set)            # picked as liked (onboarding), no stars
+    watched: set[int] = field(default_factory=set)          # seen; never recommended, no weight of its own
     favorite_genres: list[int] = field(default_factory=list)
     dismissed: set[int] = field(default_factory=set)        # across all of the user's runs
     min_rating: float | None = None
@@ -155,7 +156,7 @@ def candidates(cat, user, cfg, upcoming, today):
         in_countries = np.zeros_like(mask)
         in_countries[cat.country_row[np.isin(cat.country_code, list(user.countries))]] = True
         mask &= in_countries
-    mask[cat.rows(set(user.ratings) | user.saved | user.liked | user.dismissed)] = False
+    mask[cat.rows(set(user.ratings) | user.saved | user.liked | user.watched | user.dismissed)] = False
     return mask
 
 

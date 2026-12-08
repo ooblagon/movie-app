@@ -3,6 +3,7 @@
 DROP TABLE IF EXISTS recommendation;
 DROP TABLE IF EXISTS recommendation_run;
 DROP TABLE IF EXISTS saved;
+DROP TABLE IF EXISTS watched;
 DROP TABLE IF EXISTS user_session;
 DROP TABLE IF EXISTS rating;
 DROP TABLE IF EXISTS user_country_pref;
@@ -128,6 +129,17 @@ CREATE TABLE saved (
     user_id   INT,
     movie_id  INT,
     saved_at  DATETIME DEFAULT now(),
+    PRIMARY KEY (user_id, movie_id),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE
+);
+
+-- Movies the user has seen, rated or not. The triggers in 02_views_procs.sql keep it in step with ratings,
+-- the watchlist (saved) and onboarding picks
+CREATE TABLE watched (
+    user_id     INT,
+    movie_id    INT,
+    watched_at  DATETIME DEFAULT now(),
     PRIMARY KEY (user_id, movie_id),
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
     FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE

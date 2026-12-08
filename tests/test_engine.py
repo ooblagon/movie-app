@@ -86,10 +86,10 @@ def test_dislikes_push_similar_movies_down():
     assert len(top_after & set(horror_comedies)) < len(top_before & set(horror_comedies))
 
 
-def test_rated_saved_dismissed_never_recommended_and_no_duplicates():
-    user = UserInput(ratings=HORROR_FANS | {11: 2, 12: 3}, saved={13, 14}, dismissed={15, 16})
+def test_rated_saved_watched_dismissed_never_recommended_and_no_duplicates():
+    user = UserInput(ratings=HORROR_FANS | {11: 2, 12: 3}, saved={13, 14}, watched={17, 18}, dismissed={15, 16})
     result = picks(recommend(CAT, user))
-    assert not set(result) & (set(user.ratings) | user.saved | user.dismissed)
+    assert not set(result) & (set(user.ratings) | user.saved | user.watched | user.dismissed)
     assert len(result) == len(set(result))
 
 
