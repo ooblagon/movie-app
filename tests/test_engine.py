@@ -157,6 +157,21 @@ def test_min_rating_filter():
     assert result and all(CAT.vote_average[CAT.rows([m])[0]] >= 8.0 for m in result)
 
 
+def test_streaming_services_filter():
+    streaming = set(range(11, 31)) | set(range(41, 61))  # some Horror and some Romance movies
+    result = picks(recommend(CAT, UserInput(ratings={**HORROR_FANS, **ROMANCE_FANS}, on_services=streaming)))
+    assert result and set(result) <= streaming
+    assert picks(recommend(CAT, UserInput(ratings=HORROR_FANS, on_services=set()))) == []  # nothing streams
+
+
+def test_upcoming_ignores_streaming_services():
+    today = date(2026, 1, 1)
+    dates = [date(2025, 6, 1), date(2026, 6, 1)] * 50
+    cat = make_catalog([[HORROR]] * 100, release_dates=dates)
+    user = UserInput(favorite_genres=[HORROR], on_services={1})  # only a released movie streams
+    assert len(picks(recommend(cat, user, upcoming=True, slots=20, today=today))) == 20
+
+
 def test_upcoming_only_future():
     today = date(2026, 1, 1)
     dates = [date(2025, 6, 1), date(2026, 6, 1)] * 50

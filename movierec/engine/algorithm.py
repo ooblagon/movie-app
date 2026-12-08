@@ -21,6 +21,8 @@ class UserInput:
     countries: list[str] = field(default_factory=list)
     genre_id: int | None = None                             # only movies with this genre
     year: int | None = None                                 # only movies released this year
+    on_services: set[int] | None = None                     # only these movies (on the user's streaming
+                                                            # services); None = no restriction
 
 
 def recommend(cat, user, cfg=EngineConfig(), upcoming=False, slots=None, today=None):
@@ -141,12 +143,16 @@ def quality(cat, cfg):
 def candidates(cat, user, cfg, upcoming, today):
     """Boolean mask of movies that may be recommended to this user."""
     mask = cat.X.any(axis=1) & ~cat.adult
-    if upcoming:  # unreleased movies have (almost) no votes, so the vote and rating filters don't apply
-        mask &= cat.release_day > today
+    if upcoming:  # unreleased movies have (almost) no votes and aren't streaming yet, so the vote, rating and
+        mask &= cat.release_day > today  # streaming-service filters don't apply
     else:
         mask &= cat.vote_count >= cfg.min_votes
         if user.min_rating is not None:
             mask &= cat.vote_average >= user.min_rating
+        if user.on_services is not None:
+            streaming = np.zeros_like(mask)
+            streaming[cat.rows(user.on_services)] = True
+            mask &= streaming
     if user.genre_id is not None:
         mask &= (cat.X[:, cat.genre_ids == user.genre_id] > 0).any(axis=1)
     if user.year is not None:

@@ -5,7 +5,7 @@ import pytest
 
 TODAY = date.today().isoformat()
 MOVIE_KEYS = {"movie_id", "tmdb_id", "title", "release_date", "is_released", "runtime_min", "overview", "genres", "countries",
-              "poster_path", "backdrop_path", "logo_path", "video_key", "vote_average", "vote_count", "imdb_rating",
+              "providers", "poster_path", "backdrop_path", "logo_path", "video_key", "vote_average", "vote_count", "imdb_rating",
               "age_rating", "awards", "avg_rating", "rating_count", "user_stars", "is_saved", "is_watched"}
 
 
@@ -193,16 +193,17 @@ def test_non_integer_user_id_is_422(client, new_user):
 
 def test_new_user_has_empty_preferences(client, new_user):
     assert client.get(f"/api/users/{new_user()}/preferences").json() == \
-        {"genre_ids": [], "country_codes": [], "movie_ids": [], "min_rating": None}
+        {"genre_ids": [], "country_codes": [], "movie_ids": [], "provider_ids": [], "min_rating": None}
 
 
 def test_preferences_round_trip_dedupe_and_clear(client, new_user):
     uid = new_user()
     body = {"genre_ids": [878, 27, 27], "country_codes": ["US", "JP"], "min_rating": 6.5}
-    want = {"genre_ids": [27, 878], "country_codes": ["JP", "US"], "movie_ids": [], "min_rating": 6.5}
+    want = {"genre_ids": [27, 878], "country_codes": ["JP", "US"], "movie_ids": [], "provider_ids": [],
+            "min_rating": 6.5}
     assert client.put(f"/api/users/{uid}/preferences", json=body).json() == want
     assert client.get(f"/api/users/{uid}/preferences").json() == want
-    cleared = {"genre_ids": [], "country_codes": [], "movie_ids": [], "min_rating": None}
+    cleared = {"genre_ids": [], "country_codes": [], "movie_ids": [], "provider_ids": [], "min_rating": None}
     assert client.put(f"/api/users/{uid}/preferences", json=cleared).json() == cleared
 
 
@@ -230,10 +231,11 @@ def test_onboarding_pick_must_be_released_and_exist(client, new_user, unreleased
     assert client.put(f"/api/users/{uid}/preferences", json={"movie_ids": list(range(51))}).status_code == 422
 
 
-@pytest.mark.parametrize("bad", [{"genre_ids": [999999]}, {"country_codes": ["ZZ"]}, {"movie_ids": [0]}])
+@pytest.mark.parametrize("bad", [{"genre_ids": [999999]}, {"country_codes": ["ZZ"]}, {"movie_ids": [0]},
+                                 {"provider_ids": [0]}])
 def test_unknown_preference_ids_are_404_and_change_nothing(client, new_user, bad):
     uid = new_user()
-    before = {"genre_ids": [27], "country_codes": ["US"], "movie_ids": [], "min_rating": 7.0}
+    before = {"genre_ids": [27], "country_codes": ["US"], "movie_ids": [], "provider_ids": [], "min_rating": 7.0}
     client.put(f"/api/users/{uid}/preferences", json=before)
     assert client.put(f"/api/users/{uid}/preferences", json=bad).status_code == 404
     assert client.get(f"/api/users/{uid}/preferences").json() == before  # the transaction rolled back
@@ -652,3 +654,105 @@ def test_undismiss_brings_a_movie_back_in_the_same_run(client, new_user):
     again = client.get(f"/api/users/{uid}/recommendations").json()
     assert again["run_id"] == run["run_id"] and recommended(again)[0] == movie
     assert client.delete(f"/api/users/{uid}/recommendations/0/dismiss").status_code == 404
+
+
+# --- streaming services --------------------------------------------------------------------------------------
+
+STREAM_A, STREAM_B = 990001, 990002  # far from TMDb's provider ids, so they never clash with loaded data
+
+
+@pytest.fixture
+def streaming(sql):
+    """Two made-up services: A streams the 60 most popular recommendable released movies, B the next 30 (US).
+    Deleted afterwards, which also clears them from users' preferences (cascade). Returns {provider_id: ids}."""
+    movies = [r["movie_id"] for r in sql("""
+        SELECT movie_id FROM movie WHERE release_date <= CURDATE() AND vote_count >= 20 AND adult = 0
+        ORDER BY popularity DESC, movie_id LIMIT 90""")]
+    on = {STREAM_A: movies[:60], STREAM_B: movies[60:]}
+    sql("DELETE FROM provider WHERE provider_id IN (%s, %s)", (STREAM_A, STREAM_B))
+    sql("INSERT INTO provider (provider_id, name, logo_path) VALUES (%s, 'zz Stream A', '/a.png'),"
+        " (%s, 'zz Stream B', NULL)", (STREAM_A, STREAM_B))
+    for provider_id, movie_ids in on.items():
+        with_region = ", ".join(["(%s, %s, 'US')"] * len(movie_ids))
+        sql(f"INSERT INTO movie_provider (movie_id, provider_id, region) VALUES {with_region}",
+            [v for m in movie_ids for v in (m, provider_id)])
+    sql("INSERT INTO movie_provider (movie_id, provider_id, region) VALUES (%s, %s, 'GB')", (movies[-1], STREAM_A))
+    yield on
+    sql("DELETE FROM provider WHERE provider_id IN (%s, %s)", (STREAM_A, STREAM_B))
+
+
+def test_provider_list_counts_us_movies_most_first(client, streaming):
+    listed = {p["provider_id"]: p for p in client.get("/api/providers").json()}
+    assert listed[STREAM_A] == {"provider_id": STREAM_A, "name": "zz Stream A", "logo_path": "/a.png",
+                                "movie_count": 60}  # the GB row doesn't count
+    assert listed[STREAM_B]["movie_count"] == 30
+    counts = [p["movie_count"] for p in client.get("/api/providers").json()]
+    assert counts == sorted(counts, reverse=True)
+
+
+def test_services_round_trip_in_preferences(client, new_user, streaming):
+    uid = new_user()
+    r = client.put(f"/api/users/{uid}/preferences", json={"provider_ids": [STREAM_B, STREAM_A, STREAM_B]})
+    assert r.json()["provider_ids"] == [STREAM_A, STREAM_B]
+    assert client.get(f"/api/users/{uid}/preferences").json()["provider_ids"] == [STREAM_A, STREAM_B]
+
+
+def test_movies_list_their_services(client, streaming):
+    both = set(streaming[STREAM_A]) & set(streaming[STREAM_B])
+    assert not both
+    assert "zz Stream A" in client.get(f"/api/movies/{streaming[STREAM_A][0]}").json()["providers"]
+    assert client.get(f"/api/movies/{streaming[STREAM_B][0]}").json()["providers"] == ["zz Stream B"]
+
+
+def test_recommendations_stick_to_my_services_unless_any_service(client, new_user, streaming):
+    uid = new_user()
+    client.put(f"/api/users/{uid}/preferences", json={"genre_ids": [18, 28, 35], "provider_ids": [STREAM_B]})
+    run = client.post(f"/api/users/{uid}/recommendations").json()
+    assert run["on_my_services"] is True
+    assert recommended(run) and set(recommended(run)) <= set(streaming[STREAM_B])
+    assert all("zz Stream B" in m["providers"] for t in run["tastes"] for m in t["movies"])
+    assert client.get(f"/api/users/{uid}/recommendations").json()["run_id"] == run["run_id"]
+
+    wide = client.get(f"/api/users/{uid}/recommendations", params={"any_service": True}).json()
+    assert wide["on_my_services"] is False and wide["run_id"] != run["run_id"]
+    assert set(recommended(wide)) - set(streaming[STREAM_B])
+
+
+def test_no_services_means_no_streaming_filter(client, new_user, streaming):
+    uid = new_user()
+    client.put(f"/api/users/{uid}/preferences", json={"genre_ids": [18, 28, 35]})
+    run = client.post(f"/api/users/{uid}/recommendations").json()
+    assert run["on_my_services"] is False
+    assert set(recommended(run)) - set(streaming[STREAM_A]) - set(streaming[STREAM_B])
+
+
+def test_changing_services_makes_a_fresh_run(client, new_user, streaming):
+    uid = new_user()
+    client.put(f"/api/users/{uid}/preferences", json={"genre_ids": [18]})
+    before = client.get(f"/api/users/{uid}/recommendations").json()["run_id"]
+    client.put(f"/api/users/{uid}/preferences", json={"genre_ids": [18], "provider_ids": [STREAM_A]})
+    after = client.get(f"/api/users/{uid}/recommendations").json()
+    assert after["run_id"] != before and after["on_my_services"] is True
+
+
+def test_upcoming_ignores_services(client, new_user, streaming):
+    uid = new_user()
+    client.put(f"/api/users/{uid}/preferences", json={"genre_ids": [18, 28, 35], "provider_ids": [STREAM_A]})
+    upcoming = client.get(f"/api/users/{uid}/upcoming").json()
+    assert upcoming and all(m["release_date"] > TODAY for m in upcoming)
+
+
+def test_browse_by_service_and_my_services(client, new_user, streaming):
+    page = client.get("/api/movies", params={"provider_id": STREAM_B, "limit": 50}).json()
+    assert sorted(ids(page["items"])) == sorted(streaming[STREAM_B]) and page["next_offset"] is None
+    assert client.get("/api/movies", params={"on_my_services": True},
+                      headers={"Authorization": ""}).status_code == 401
+    uid = new_user()
+    assert client.get("/api/movies", params={"on_my_services": True}).json()["items"] == []  # no services yet
+    client.put(f"/api/users/{uid}/preferences", json={"provider_ids": [STREAM_A, STREAM_B]})
+    seen, offset = [], 0
+    while offset is not None:
+        page = client.get("/api/movies", params={"on_my_services": True, "limit": 50, "offset": offset}).json()
+        seen += ids(page["items"])
+        offset = page["next_offset"]
+    assert sorted(seen) == sorted(streaming[STREAM_A] + streaming[STREAM_B])

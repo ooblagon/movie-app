@@ -8,7 +8,7 @@ import json
 
 from movierec import engine
 from movierec.services import catalog as catalog_service
-from movierec.services import prefs
+from movierec.services import prefs, providers
 from movierec.services.cards import cards, placeholders
 
 _catalog = None
@@ -35,10 +35,13 @@ def latest(conn, user_id):
     return _render(conn, run, user_id) if run else generate(conn, user_id)
 
 
-def generate(conn, user_id, genre=None, country=None, min_rating=None, year=None):
+def generate(conn, user_id, genre=None, country=None, min_rating=None, year=None, any_service=False):
     """A fresh, saved run. The optional filters narrow the candidates; country and min_rating replace the user's
-    saved preference for this run."""
+    saved preference for this run. A user who picked streaming services only gets movies on them, unless
+    any_service is set."""
     user = _user_input(conn, user_id)
+    if not any_service:
+        user.on_services = providers.on_my_services(conn, user_id)
     if genre is not None:
         user.genre_id = catalog_service.genre_ids(conn, [genre])[0]
     if country is not None:
@@ -47,13 +50,16 @@ def generate(conn, user_id, genre=None, country=None, min_rating=None, year=None
         user.min_rating = min_rating
     user.year = year
     result = engine.recommend(catalog(conn), user)
-    filters = {"genre": genre, "country": country, "min_rating": min_rating, "year": year}
-    return _render(conn, _save_run(conn, user_id, result, filters), user_id)
+    filters = {"genre": genre, "country": country, "min_rating": min_rating, "year": year,
+               "any_service": any_service}
+    run = _save_run(conn, user_id, result, filters, on_my_services=user.on_services is not None)
+    return _render(conn, run, user_id)
 
 
 def upcoming(conn, user_id, limit):
     """Unreleased movies picked by the engine from the user's tastes, soonest first. Computed on every call and
-    never saved (it takes milliseconds), so page views don't add rows."""
+    never saved (it takes milliseconds), so page views don't add rows. Not limited to the user's streaming
+    services: unreleased movies aren't streaming anywhere yet."""
     result = engine.recommend(catalog(conn), _user_input(conn, user_id), upcoming=True, slots=limit)
     ids = [movie_id for t in result["tastes"] for movie_id, _ in t["picks"]]
     if not ids:
@@ -105,10 +111,10 @@ def _user_input(conn, user_id):
     )
 
 
-def _save_run(conn, user_id, result, filters):
+def _save_run(conn, user_id, result, filters, on_my_services):
     """One transaction: the run row, then its recommendation rows ranked 1..n in pick order."""
     tastes = [{"taste_no": t["taste_no"], "label": t["label"], "because": t["because"]} for t in result["tastes"]]
-    params = {"engine": result["params"], "filters": filters, "tastes": tastes}
+    params = {"engine": result["params"], "filters": filters, "on_my_services": on_my_services, "tastes": tastes}
     rows = [(movie_id, score, t["taste_no"]) for t in result["tastes"] for movie_id, score in t["picks"]]
     with conn.cursor() as cur:
         cur.execute("INSERT INTO recommendation_run (user_id, params) VALUES (%s, %s)",
@@ -127,7 +133,8 @@ def _save_run(conn, user_id, result, filters):
 def _render(conn, run, user_id):
     """A saved run in the Recommendations shape: its non-dismissed movies grouped by taste, in rank order, and the
     titles of each taste's `because` movies."""
-    tastes = json.loads(run["params"])["tastes"]
+    params = json.loads(run["params"])
+    tastes = params["tastes"]
     movies = cards(conn, user_id, """
         JOIN recommendation rec ON rec.movie_id = m.movie_id
         WHERE rec.run_id = %s AND rec.dismissed = 0
@@ -142,6 +149,7 @@ def _render(conn, run, user_id):
     return {
         "run_id": run["run_id"],
         "created_at": run["created_at"],
+        "on_my_services": params.get("on_my_services", False),  # runs from before streaming services: False
         "tastes": [{"taste_no": t["taste_no"], "label": t["label"],
                     "because": [titles[i] for i in t["because"] if i in titles],
                     "movies": [m for m in movies if m["taste_no"] == t["taste_no"]]}

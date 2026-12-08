@@ -24,6 +24,8 @@ DROP TRIGGER IF EXISTS user_country_pref_taste_insert;
 DROP TRIGGER IF EXISTS user_country_pref_taste_delete;
 DROP TRIGGER IF EXISTS user_movie_pref_taste_insert;
 DROP TRIGGER IF EXISTS user_movie_pref_taste_delete;
+DROP TRIGGER IF EXISTS user_provider_pref_taste_insert;
+DROP TRIGGER IF EXISTS user_provider_pref_taste_delete;
 DROP TRIGGER IF EXISTS users_taste_min_rating;
 DROP PROCEDURE IF EXISTS sp_touch_taste;
 
@@ -94,7 +96,8 @@ BEGIN
     DELETE FROM rating WHERE user_id = OLD.user_id AND movie_id = OLD.movie_id;
 END //
 
--- Taste tracking: anything that changes what the engine sees about a user (ratings, saved and watched movies, preferences)
+-- Taste tracking: anything that changes what the engine sees about a user (ratings, saved and watched movies, preferences,
+-- streaming services)
 -- stamps users.taste_changed_at, so GET recommendations knows its latest run is out of date. AFTER triggers, so a
 -- rejected write changes nothing. Foreign-key cascades don't fire triggers, so deleting a user stays quiet.
 CREATE PROCEDURE sp_touch_taste(IN p_user_id INT)
@@ -133,6 +136,12 @@ CREATE TRIGGER user_movie_pref_taste_insert AFTER INSERT ON user_movie_pref
 FOR EACH ROW CALL sp_touch_taste(NEW.user_id) //
 
 CREATE TRIGGER user_movie_pref_taste_delete AFTER DELETE ON user_movie_pref
+FOR EACH ROW CALL sp_touch_taste(OLD.user_id) //
+
+CREATE TRIGGER user_provider_pref_taste_insert AFTER INSERT ON user_provider_pref
+FOR EACH ROW CALL sp_touch_taste(NEW.user_id) //
+
+CREATE TRIGGER user_provider_pref_taste_delete AFTER DELETE ON user_provider_pref
 FOR EACH ROW CALL sp_touch_taste(OLD.user_id) //
 
 CREATE TRIGGER watched_taste_insert AFTER INSERT ON watched

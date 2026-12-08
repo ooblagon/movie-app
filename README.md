@@ -25,4 +25,7 @@ Tests use a separate, smaller database; build it once with
 
 Accounts have passwords (stored only as argon2id hashes). Every fake user's password is `demo-password`.
 
-This product uses the TMDB API but is not endorsed or certified by TMDB.
+Streaming services: `data/provider.csv.gz` and `data/movie_provider.csv.gz` come from `scripts/import_providers.py`
+(team only, needs a TMDb token). Without them the app still runs; nobody can pick services and nothing is filtered.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming data by JustWatch.

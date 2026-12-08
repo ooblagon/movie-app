@@ -6,12 +6,15 @@ DROP TABLE IF EXISTS saved;
 DROP TABLE IF EXISTS watched;
 DROP TABLE IF EXISTS user_session;
 DROP TABLE IF EXISTS rating;
+DROP TABLE IF EXISTS user_provider_pref;
 DROP TABLE IF EXISTS user_country_pref;
 DROP TABLE IF EXISTS user_movie_pref;
 DROP TABLE IF EXISTS user_genre_pref;
+DROP TABLE IF EXISTS movie_provider;
 DROP TABLE IF EXISTS movie_country;
 DROP TABLE IF EXISTS movie_genre;
 DROP TABLE IF EXISTS movie;
+DROP TABLE IF EXISTS provider;
 DROP TABLE IF EXISTS country;
 DROP TABLE IF EXISTS genre;
 DROP TABLE IF EXISTS users;
@@ -88,6 +91,27 @@ CREATE TABLE movie_country (
     FOREIGN KEY (code) REFERENCES country (code) ON DELETE CASCADE
 );
 
+-- Streaming services (TMDb "watch providers"), e.g. Netflix or Disney Plus. Only services that carry at least one
+-- movie in the snapshot are loaded
+CREATE TABLE provider (
+    provider_id  INT PRIMARY KEY,  -- TMDb's provider id
+    name         VARCHAR(100) NOT NULL,
+    logo_path    VARCHAR(255)      -- TMDb image path,
+);
+
+-- Which movies each service streams in which region, subscription only (TMDb's "flatrate": no rent or buy).
+-- The snapshot only has 'US' rows for now; region is part of the key so more regions can be added later
+CREATE TABLE movie_provider (
+    movie_id     INT,
+    provider_id  INT,
+    region       CHAR(2),
+    PRIMARY KEY (movie_id, provider_id, region),
+    INDEX movie_provider_by_provider (provider_id, region),
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE,
+    FOREIGN KEY (provider_id) REFERENCES provider (provider_id) ON DELETE CASCADE,
+    FOREIGN KEY (region) REFERENCES country (code)
+);
+
 CREATE TABLE user_genre_pref (
     user_id   INT,
     genre_id  INT,
@@ -102,6 +126,15 @@ CREATE TABLE user_country_pref (
     PRIMARY KEY (user_id, code),
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
     FOREIGN KEY (code) REFERENCES country (code) ON DELETE CASCADE
+);
+
+-- The streaming services the user subscribes to (onboarding). Recommendations stick to these unless asked not to
+CREATE TABLE user_provider_pref (
+    user_id      INT,
+    provider_id  INT,
+    PRIMARY KEY (user_id, provider_id),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    FOREIGN KEY (provider_id) REFERENCES provider (provider_id) ON DELETE CASCADE
 );
 
 -- Movies the user picked as ones they like (onboarding): liked, but not rated

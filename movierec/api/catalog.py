@@ -5,8 +5,8 @@ from typing import Literal
 from fastapi import APIRouter, Query
 
 from movierec.api.deps import DB, MaybeMe
-from movierec.api.models import Country, Genre, Movie, MoviePage
-from movierec.services import catalog
+from movierec.api.models import Country, Genre, Movie, MoviePage, Provider
+from movierec.services import Unauthorized, catalog, providers
 
 router = APIRouter(tags=["catalog"])
 
@@ -27,6 +27,13 @@ def list_countries(conn: DB):
     return catalog.countries(conn)
 
 
+@router.get("/providers", response_model=list[Provider])
+def list_providers(conn: DB):
+    """Streaming services that carry at least one movie (US, subscription),
+    Save the user's picks as Preferences.provider_ids."""
+    return providers.all_providers(conn)
+
+
 @router.get("/movies", response_model=MoviePage)
 def browse_movies(
     conn: DB,
@@ -37,11 +44,16 @@ def browse_movies(
     min_rating: float | None = Query(None, ge=0, le=10),
     year_from: int | None = None,
     year_to: int | None = None,
+    provider_id: int | None = None,
+    on_my_services: bool = Query(False, description="Only movies on the logged-in user's streaming services"),
     sort: Literal["popularity", "rating", "release_date", "title"] = "popularity",
     limit: int = Limit,
     offset: int = Query(0, ge=0),
 ):
-    return catalog.browse(conn, q, genre_id, country, min_rating, year_from, year_to, sort, limit, offset, uid(me))
+    if on_my_services and me is None:
+        raise Unauthorized("Log in to filter by your streaming services")
+    return catalog.browse(conn, q, genre_id, country, min_rating, year_from, year_to, sort, limit, offset, uid(me),
+                          provider_id, on_my_services)
 
 
 # These three come before /movies/{movie_id} so "trending" isn't read as a movie id.

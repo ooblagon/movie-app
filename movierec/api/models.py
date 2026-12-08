@@ -40,7 +40,15 @@ class Preferences(BaseModel):
     genre_ids: list[int] = []
     country_codes: list[str] = []
     movie_ids: list[int] = Field([], max_length=50)  # movies picked as liked, e.g. during onboarding
+    provider_ids: list[int] = []  # streaming services the user has
     min_rating: float | None = Field(None, ge=0, le=10)
+
+
+class Provider(BaseModel):
+    provider_id: int
+    name: str
+    logo_path: str | None        # TMDb image path
+    movie_count: int             # movies it streams in the snapshot
 
 
 class Movie(BaseModel):
@@ -53,6 +61,7 @@ class Movie(BaseModel):
     overview: str | None
     genres: list[str]
     countries: list[str]
+    providers: list[str]         # streaming services (subscription) that carry it, US
     poster_path: str | None      # TMDb image paths; the frontend builds the URLs and picks sizes
     backdrop_path: str | None
     logo_path: str | None
@@ -110,4 +119,5 @@ class Taste(BaseModel):
 class Recommendations(BaseModel):
     run_id: int
     created_at: datetime
+    on_my_services: bool         #has movies on the user's streaming services
     tastes: list[Taste]
