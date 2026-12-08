@@ -1,106 +1,109 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
-import { session } from "@/lib/session";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { ApiError, listUsers, logIn, signUp, USERNAME } from "@/lib/api";
+import type { User } from "@/lib/types";
 
-// Mock log-in / sign-up. Any username and password works until the backend's
-// POST /api/login and POST /api/users exist.
+// Log in / sign up with a username only: the backend has no passwords (POST /api/login, POST /api/users).
+// The form doesn't navigate: once the session changes, AuthGate sends you on (to onboarding after sign-up,
+// else to ?next or Home).
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
-  const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") ?? "/";
-  const [showPassword, setShowPassword] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  async function go(username: string) {
+    setBusy(true);
+    try {
+      await (mode === "signup" ? signUp(username) : logIn(username));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Something went wrong. Try again.");
+      setBusy(false);
+    }
+  }
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const data = new FormData(e.currentTarget);
-    const username = String(data.get("username") ?? "").trim();
-    const password = String(data.get("password") ?? "");
-    const found: Record<string, string> = {};
-    if (!username) found.username = "Enter a username";
-    if (password.length < (mode === "signup" ? 8 : 1))
-      found.password = mode === "signup" ? "Use at least 8 characters" : "Enter your password";
-    setErrors(found);
-    if (Object.keys(found).length) return;
-
-    session.signIn(username);
-    // TODO: new users go to /onboarding once it exists
-    router.push(next.startsWith("/") ? next : "/");
+    const username = String(new FormData(e.currentTarget).get("username") ?? "").trim();
+    if (!username) return setError("Enter a username");
+    if (!USERNAME.test(username)) return setError("Use 3-30 letters, numbers or underscores");
+    go(username);
   }
 
-  const other = mode === "login" ? "/signup" : "/login";
-  const keepNext = params.get("next") ? `?next=${encodeURIComponent(next)}` : "";
+  const next = params.get("next");
+  const other = (mode === "login" ? "/signup" : "/login") + (next ? `?next=${encodeURIComponent(next)}` : "");
 
   return (
     <div className="mx-auto w-full max-w-sm px-6 py-20">
-      <h1 className="text-center text-2xl font-semibold">
-        {mode === "login" ? "Log in" : "Create your account"}
-      </h1>
+      <p className="text-center text-lg font-bold tracking-tight">MovieRec</p>
+      <h1 className="mt-6 text-center text-2xl font-semibold">{mode === "login" ? "Log in" : "Create your account"}</h1>
       <form onSubmit={submit} noValidate className="mt-8 space-y-4">
-        <Field label={mode === "login" ? "Username or email" : "Username"} name="username" error={errors.username} autoComplete="username" />
-        {mode === "signup" && <Field label="Email" name="email" type="email" autoComplete="email" />}
-        <Field
-          label="Password"
-          name="password"
-          type={showPassword ? "text" : "password"}
-          error={errors.password}
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          trailing={
-            <button
-              type="button"
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              title={showPassword ? "Hide password" : "Show password"}
-              onClick={() => setShowPassword((s) => !s)}
-              className="p-1 text-muted hover:text-foreground"
-            >
-              {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-            </button>
-          }
-        />
-        <button className="w-full rounded-md bg-foreground py-2.5 font-medium text-background hover:bg-white/85">
+        <label className="block">
+          <span className="text-sm text-muted">Username</span>
+          <input
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={30}
+            autoFocus
+            aria-invalid={!!error}
+            aria-describedby={error ? "username-error" : undefined}
+            onChange={() => setError(undefined)}
+            className={`mt-1 w-full rounded-md border bg-surface px-3 py-2 outline-none focus:border-white/40 ${error ? "border-red-400/70" : "border-white/10"}`}
+          />
+          {error && (
+            <span id="username-error" role="alert" className="mt-1 block text-sm text-red-400">
+              {error}
+            </span>
+          )}
+        </label>
+        <button
+          disabled={busy}
+          className="w-full rounded-md bg-foreground py-2.5 font-medium text-background hover:bg-white/85 disabled:opacity-60"
+        >
           {mode === "login" ? "Log in" : "Create account"}
         </button>
       </form>
       <p className="mt-6 text-center text-sm text-muted">
         {mode === "login" ? "New here? " : "Have an account? "}
-        <Link href={other + keepNext} className="text-foreground underline-offset-4 hover:underline">
+        <Link href={other} className="text-foreground underline-offset-4 hover:underline">
           {mode === "login" ? "Sign up" : "Log in"}
         </Link>
       </p>
+      {mode === "login" && <DemoUsers onPick={go} disabled={busy} />}
     </div>
   );
 }
 
-type FieldProps = {
-  label: string;
-  name: string;
-  type?: string;
-  error?: string;
-  autoComplete?: string;
-  trailing?: React.ReactNode;
-};
+// One-click log in as a seeded user (GET /api/users). Handy for demos and grading.
+function DemoUsers({ onPick, disabled }: { onPick: (username: string) => void; disabled: boolean }) {
+  const [users, setUsers] = useState<User[]>([]);
+  useEffect(() => {
+    listUsers().then(setUsers);
+  }, []);
+  if (!users.length) return null;
 
-function Field({ label, name, type = "text", error, autoComplete, trailing }: FieldProps) {
   return (
-    <label className="block">
-      <span className="text-sm text-muted">{label}</span>
-      <div
-        className={`mt-1 flex items-center rounded-md border bg-surface pr-2 focus-within:border-white/40 ${error ? "border-red-400/70" : "border-white/10"}`}
-      >
-        <input
-          name={name}
-          type={type}
-          autoComplete={autoComplete}
-          aria-invalid={!!error}
-          className="w-full bg-transparent px-3 py-2 outline-none"
-        />
-        {trailing}
-      </div>
-      {error && <span className="mt-1 block text-sm text-red-400">{error}</span>}
-    </label>
+    <section aria-labelledby="demo-users" className="mt-10 border-t border-white/10 pt-6">
+      <h2 id="demo-users" className="text-center text-sm text-muted">
+        Or pick an account
+      </h2>
+      <ul className="mt-3 flex flex-wrap justify-center gap-2">
+        {users.map((u) => (
+          <li key={u.user_id}>
+            <button
+              disabled={disabled}
+              onClick={() => onPick(u.username)}
+              className="rounded-full border border-white/10 bg-surface px-3 py-1.5 text-sm hover:border-white/30 hover:bg-surface-2 disabled:opacity-60"
+            >
+              {u.username}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

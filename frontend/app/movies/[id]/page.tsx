@@ -71,7 +71,7 @@ async function MovieDetails({ params }: Pick<PageProps<"/movies/[id]">, "params"
 
           {movie.overview && <p className="mt-5 max-w-2xl leading-relaxed text-foreground/85">{movie.overview}</p>}
 
-          <MovieActions movieId={movie.movie_id} title={movie.title} upcoming={upcoming} />
+          <MovieActions movie={movie} />
         </div>
       </div>
 

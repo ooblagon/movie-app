@@ -3,19 +3,17 @@
 import Link from "next/link";
 import { Bookmark, ChevronLeft, ChevronRight, Film, Star, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { session, useSession } from "@/lib/session";
+import { useMovieActions } from "@/lib/use-movie-actions";
 import { formatRuntime } from "@/lib/format";
 import { useHoverCardOpen } from "@/lib/preview-sound";
 import { tmdbImage } from "@/lib/images";
 import type { Movie } from "@/lib/types";
 import { ClipPreview, useLingering } from "./ClipPreview";
 import { HOVER_CLIP_EVENT } from "./HoverCard";
-import { useSignInPrompt } from "./SignInPrompt";
 
 type Props = {
   movies: Movie[];
   label: string; // small line above each title, e.g. "Top pick for you"
-  pitch?: boolean; // guests: first slide is the "Get started" pitch
 };
 
 // Big, Netflix-style billboard. Phones: tall card for the poster. Tablets and up: wide, about
@@ -24,10 +22,10 @@ export const SLIDE_HEIGHT = "h-[min(75vh,140vw)] min-h-[440px] md:h-[min(80vh,43
 
 // Large, swipeable banner at the top of Home. Moves only when the user scrolls,
 // swipes, or clicks an arrow or dot (no auto-advance).
-export function FeaturedCarousel({ movies, label, pitch = false }: Props) {
+export function FeaturedCarousel({ movies, label }: Props) {
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
-  const count = movies.length + (pitch ? 1 : 0);
+  const count = movies.length;
 
   const slides = () => Array.from(track.current?.children ?? []) as HTMLElement[];
 
@@ -54,15 +52,14 @@ export function FeaturedCarousel({ movies, label, pitch = false }: Props) {
         onScroll={onScroll}
         className="no-scrollbar flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth"
       >
-        {pitch && <PitchSlide index={0} count={count} />}
         {movies.map((m, i) => (
           <MovieSlide
             key={m.movie_id}
             movie={m}
             label={label}
-            index={i + (pitch ? 1 : 0)}
+            index={i}
             count={count}
-            active={i + (pitch ? 1 : 0) === active}
+            active={i === active}
           />
         ))}
       </div>
@@ -123,33 +120,6 @@ function Slide({ ref, index, count, children, background }: {
   );
 }
 
-function PitchSlide({ index, count }: { index: number; count: number }) {
-  return (
-    <Slide
-      index={index}
-      count={count}
-      background={
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,hsl(260_45%_28%),transparent_60%),radial-gradient(ellipse_at_bottom_right,hsl(200_50%_22%),transparent_55%)] bg-surface" />
-      }
-    >
-      <h1 className="max-w-3xl text-4xl font-bold leading-tight tracking-tight sm:text-6xl lg:text-7xl">
-        Stop wasting nights on bad movies
-      </h1>
-      <p className="mt-4 max-w-md text-lg text-foreground/80 lg:text-xl">
-        Tell us what you like. We&apos;ll pick what to watch.
-      </p>
-      <div className="mt-8">
-        <Link
-          href="/signup"
-          className="inline-block rounded-md bg-foreground px-7 py-3 text-lg font-semibold text-background hover:bg-white/85"
-        >
-          Get started
-        </Link>
-      </div>
-    </Slide>
-  );
-}
-
 function MovieSlide({ movie, label, index, count, active }: {
   movie: Movie;
   label: string;
@@ -157,9 +127,7 @@ function MovieSlide({ movie, label, index, count, active }: {
   count: number;
   active: boolean; // the slide currently shown
 }) {
-  const { user, saved } = useSession();
-  const prompt = useSignInPrompt();
-  const isSaved = saved.includes(movie.movie_id);
+  const { onList, toggleWatchlist } = useMovieActions(movie);
   const meta = [movie.release_date.slice(0, 4), movie.genres.join(", "), movie.runtime_min && formatRuntime(movie.runtime_min)].filter(Boolean);
 
   // Netflix-style billboard clip: plays (behind the text) while this slide is the one showing.
@@ -251,13 +219,13 @@ function MovieSlide({ movie, label, index, count, active }: {
         </Link>
         <button
           type="button"
-          onClick={() => (user ? session.toggleSaved(movie.movie_id) : prompt(`Sign in to save ${movie.title}`))}
-          aria-label={isSaved ? `Remove ${movie.title} from saved` : `Save ${movie.title}`}
-          aria-pressed={isSaved}
-          title={isSaved ? "Saved" : "Save"}
+          onClick={toggleWatchlist}
+          aria-label={onList ? `Remove ${movie.title} from your watchlist` : `Add ${movie.title} to your watchlist`}
+          aria-pressed={onList}
+          title={onList ? "On your watchlist" : "Add to watchlist"}
           className="rounded-md bg-white/15 p-2.5 hover:bg-white/25 lg:p-3"
         >
-          <Bookmark size={20} className={isSaved ? "fill-foreground" : ""} />
+          <Bookmark size={20} className={onList ? "fill-foreground" : ""} />
         </button>
       </div>
     </Slide>
@@ -270,7 +238,7 @@ function MovieSlide({ movie, label, index, count, active }: {
 // Waits a moment once the slide comes into view, so swiping past slides doesn't load their clips.
 const BANNER_CLIP_DELAY_MS = 600;
 
-function useBannerClip(slide: React.RefObject<HTMLElement | null>, active: boolean, hasVideo: boolean): boolean {
+export function useBannerClip(slide: React.RefObject<HTMLElement | null>, active: boolean, hasVideo: boolean): boolean {
   const [inView, setInView] = useState(false);
 
   useEffect(() => {
@@ -305,7 +273,7 @@ const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 // Text that gets out of the clip's way: it fades and drops a little at once, while the space it
 // took closes up behind it (so the title glides down instead of jumping). Comes back the same way.
-function Fold({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
+export function Fold({ hidden, children }: { hidden: boolean; children: React.ReactNode }) {
   return (
     <div
       style={{
@@ -322,7 +290,7 @@ function Fold({ hidden, children }: { hidden: boolean; children: React.ReactNode
 
 // The movie's official title art (TMDb logo) when there is one, like Netflix's banner.
 // Falls back to plain text when there's no logo or it fails to load.
-function BannerTitle({ movie }: { movie: Movie }) {
+export function BannerTitle({ movie }: { movie: Movie }) {
   const [failed, setFailed] = useState(false);
   const logo = tmdbImage(movie.logo_path, "w500");
 
@@ -351,7 +319,14 @@ function BannerTitle({ movie }: { movie: Movie }) {
 // Banner image. TMDb backdrops are 16:9, which suits wide screens. On phones the banner is
 // taller than it is wide, so a backdrop would lose about two-thirds of its width; the 2:3
 // poster fits there instead. Big monitors get the full-size backdrop so it stays sharp.
-function Backdrop({ movie }: { movie: Movie }) {
+// zoom: a slow push-in (Ken Burns) from the moment it appears, so the wait for the clip feels shorter.
+export function Backdrop({ movie, zoom = false }: { movie: Movie; zoom?: boolean }) {
+  if (zoom)
+    return (
+      <div className="absolute inset-0 animate-ken-burns motion-reduce:animate-none">
+        <Backdrop movie={movie} />
+      </div>
+    );
   const wide = tmdbImage(movie.backdrop_path, "w1280");
   const huge = tmdbImage(movie.backdrop_path, "original");
   const tall = tmdbImage(movie.poster_path, "w780");
