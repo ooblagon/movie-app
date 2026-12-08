@@ -2,22 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bookmark, CalendarDays, House, LogOut, Search, SlidersHorizontal, Star } from "lucide-react";
+import { CalendarDays, Clapperboard, House, LogOut, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { session, useSession } from "@/lib/session";
+import { hidesNavbar, logOut } from "@/components/AuthGate";
+import { useSession } from "@/lib/session";
 
 const LINKS = [
   { href: "/", label: "Home", Icon: House },
   { href: "/upcoming", label: "Upcoming", Icon: CalendarDays },
-  { href: "/saved", label: "Saved", Icon: Bookmark },
-  { href: "/ratings", label: "Ratings", Icon: Star },
+  { href: "/my-movies", label: "My movies", Icon: Clapperboard },
 ];
 
 // Touch devices get Search as a tab too, like iPhone apps.
 const TABS = [...LINKS.slice(0, 2), { href: "/search", label: "Search", Icon: Search }, ...LINKS.slice(2)];
 
 // Icons that look right filled in when their tab is selected (iOS uses filled icons for the current tab).
-const FILLABLE = new Set(["/", "/saved", "/ratings"]);
+const FILLABLE = new Set(["/"]);
 
 const isActive = (href: string, pathname: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
@@ -26,7 +26,10 @@ const isActive = (href: string, pathname: string) => (href === "/" ? pathname ==
 // move to an iPhone-style tab bar at the bottom. See the "mouse:" variant in globals.css.
 export function Navbar() {
   const pathname = usePathname();
-  const { ready, user } = useSession();
+  const { user } = useSession();
+
+  // The log-in, sign-up and onboarding pages stand alone.
+  if (hidesNavbar(pathname)) return null;
 
   return (
     <>
@@ -63,24 +66,8 @@ export function Navbar() {
               <Search size={18} />
             </Link>
 
-            {/* Reserve the space until the session is read, so the bar doesn't jump */}
-            {!ready ? (
-              <div className="h-8 w-32" />
-            ) : user ? (
-              <UserMenu username={user.username} />
-            ) : (
-              <>
-                <Link href="/login" className="text-sm text-muted hover:text-foreground">
-                  Log in
-                </Link>
-                <Link
-                  href="/signup"
-                  className="rounded-md bg-foreground px-3 py-1.5 text-sm font-medium text-background hover:bg-white/85"
-                >
-                  Sign up
-                </Link>
-              </>
-            )}
+            {/* AuthGate only shows pages to a signed-in user */}
+            {user && <UserMenu username={user.username} />}
           </div>
         </nav>
       </header>
@@ -99,7 +86,7 @@ function TabBar({ pathname }: { pathname: string }) {
       className="fixed inset-x-0 bottom-0 z-40 border-t-[0.5px] border-white/15 bg-[#121218]/75 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl backdrop-saturate-150 mouse:hidden"
     >
       {/* Phones: tabs share the full width. Tablets: grouped in the middle, like iPad apps. */}
-      <ul className="mx-auto grid h-[52px] max-w-xl grid-cols-5">
+      <ul className="mx-auto grid h-[52px] max-w-xl grid-cols-4">
         {TABS.map(({ href, label, Icon }) => {
           const active = isActive(href, pathname);
           return (
@@ -163,8 +150,8 @@ function UserMenu({ username }: { username: string }) {
           </Link>
           <button
             onClick={() => {
-              session.signOut();
               setOpen(false);
+              logOut();
             }}
             className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/5"
           >

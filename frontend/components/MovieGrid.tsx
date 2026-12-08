@@ -1,7 +1,7 @@
 import type { Movie } from "@/lib/types";
 import { MovieCard } from "./MovieCard";
 
-// Wrapping grid for full pages (Saved, Search, Recommendations).
+// Wrapping grid for full pages (Watchlist, Search, Recommendations).
 // data-hover-bounds: hover cards at the edges grow inward (see HoverCard).
 export function MovieGrid({ movies }: { movies: Movie[] }) {
   return (

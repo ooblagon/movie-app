@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Bookmark, ChevronDown, Star, Volume2, VolumeX } from "lucide-react";
+import { Bookmark, Check, ChevronDown, Star, Volume2, VolumeX, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MOCK_TODAY } from "@/lib/mock-data";
 import { formatDate, formatRuntime } from "@/lib/format";
 import { canPlaySound, hoverCards, previewSound, usePreviewSound } from "@/lib/preview-sound";
-import { session, useSession } from "@/lib/session";
+import { useMovieActions } from "@/lib/use-movie-actions";
 import type { Movie } from "@/lib/types";
 import { ClipPreview } from "./ClipPreview";
-import { useSignInPrompt } from "./SignInPrompt";
+import { StarRating } from "./StarRating";
 import { Thumbnail } from "./Thumbnail";
 
 // How much wider the hover card is than the card it grows out of.
@@ -81,13 +80,13 @@ type Props = {
 };
 
 // Netflix-style hover card: grows out of a movie card into a bigger card floating above the
-// page, with the clip on top and Save / details, the facts and genres below. (Rating happens on
-// the movie's page, not in passing.)
+// page, with the clip on top and Watchlist / Watched / details, the facts and genres below. Once you
+// mark it watched, "How was it?" and the stars take the genres' place.
 // Rendered in a portal so the row's sideways scrolling can't clip it. Mouse only: keyboard and
 // touch users get the same actions on the card itself.
 export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLeave, onClosed }: Props) {
-  const { user, saved } = useSession();
-  const prompt = useSignInPrompt();
+  const actions = useMovieActions(movie);
+  const { onList, watched, rating, armed, released } = actions;
   const soundOn = usePreviewSound();
 
   const root = useRef<HTMLDivElement>(null);
@@ -112,8 +111,7 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
   const [soundBlocked, setSoundBlocked] = useState(() => !canPlaySound());
   const muted = !soundOn || soundBlocked;
 
-  const isSaved = saved.includes(movie.movie_id);
-  const upcoming = movie.release_date > MOCK_TODAY;
+  const upcoming = !released;
 
   // Opening grows it from the card's art to full size (just fades with reduced motion) and fades
   // the panel in; closing shrinks it back onto the card. Each starts from where the card is right
@@ -163,8 +161,6 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
       previewSound.set(false);
     }
   };
-  const toggleSave = () =>
-    user ? session.toggleSaved(movie.movie_id) : prompt(`Sign in to save ${movie.title}`);
 
   const href = `/movies/${movie.movie_id}`;
   const circle =
@@ -219,14 +215,37 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={toggleSave}
-            aria-label={isSaved ? `Remove ${movie.title} from saved` : `Save ${movie.title}`}
-            aria-pressed={isSaved}
-            title={isSaved ? "Saved" : "Save"}
+            onClick={actions.toggleWatchlist}
+            aria-label={onList ? `Remove ${movie.title} from your watchlist` : `Add ${movie.title} to your watchlist`}
+            aria-pressed={onList}
+            title={onList ? "On your watchlist" : "Add to watchlist"}
             className={circle}
           >
-            <Bookmark size={16} className={isSaved ? "fill-foreground" : ""} />
+            <Bookmark size={16} className={onList ? "fill-foreground" : ""} />
           </button>
+          {released && (
+            <button
+              type="button"
+              onClick={actions.toggleWatched}
+              aria-label={
+                armed
+                  ? `Click again to remove your rating and unmark ${movie.title}`
+                  : watched
+                    ? `Unmark ${movie.title} as watched`
+                    : `Mark ${movie.title} as watched`
+              }
+              aria-pressed={watched}
+              title={armed ? "Click again to remove your rating" : watched ? "Watched" : "Mark as watched"}
+              className={`${circle} ${armed ? "border-red-400! bg-red-500/80" : watched ? "border-emerald-400/80" : ""}`}
+            >
+              {armed ? (
+                <X size={17} />
+              ) : (
+                <Check size={17} strokeWidth={watched ? 3 : 2} className={watched ? "text-emerald-400" : ""} />
+              )}
+            </button>
+          )}
+          {armed && <span className="text-xs text-red-300 motion-safe:animate-pop-in">Removes your rating</span>}
           <Link
             href={href}
             aria-label={`More about ${movie.title}`}
@@ -261,9 +280,16 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
           )}
         </p>
 
-        <p className="flex items-center gap-1.5 truncate whitespace-nowrap text-sm">
-          <Dotted items={movie.genres} />
-        </p>
+{watched && released ? (
+          <div className="-my-1 flex items-center gap-2 motion-safe:animate-pop-in">
+            <span className="text-sm text-muted">{rating ? "Your rating" : "How was it?"}</span>
+            <StarRating value={rating} onChange={actions.rate} label={movie.title} />
+          </div>
+        ) : (
+          <p className="flex items-center gap-1.5 truncate whitespace-nowrap text-sm">
+            <Dotted items={movie.genres} />
+          </p>
+        )}
       </div>
     </div>,
     document.body,

@@ -17,13 +17,20 @@ Owner: Eyu (front end) · Team: Elesa Joseph, Eyu Haile, Manuel Ramirez, Carl Ja
 
 The front end starts on **mock data** (`lib/mock-data.ts`). Every page talks only to `lib/api.ts`, so switching to the real API is a one-file change.
 
-## 2. Access model: open app with a "Get started" hero (H1)
+## 2. Access model: signed-in only
 
-There is no separate landing page. `/` is the home page and works for everyone.
+There is no guest mode. Every page needs a signed-in user; signed-out visitors land on **/login**.
 
-- **Guests** see a hero (pitch + **Get started**) on top, then browsable movie rows. They can browse, search, open movie details, and see upcoming releases.
-- **Saving and rating need an account.** A guest who clicks the bookmark or a star gets a sign-in popup. After signing up they return to the same page and the action is applied.
-- **Signed-in users** don't see the hero. Home leads with **Recommended for you**.
+- **Username only.** Log in and sign up ask for a username and nothing else, matching the backend contract (no passwords, emails, sessions or tokens anywhere). Usernames are 3–30 letters, digits or underscores.
+- **Demo users.** `/login` lists the seeded users (`fake_horror_romance`, `fake_scifi_fan`, `fake_new_user`, from `GET /api/users`) as one-click buttons, for demos and grading.
+- **One gate** (`components/AuthGate.tsx`, in `app/layout.tsx`) decides where everyone goes:
+  - Signed out, any page but `/login` and `/signup` → `/login?next=<that page>`. Log in → `next`, else Home.
+  - "New here? Sign up" → `/signup?next=…` → username → `/onboarding` → Finish or Skip → `next`, else Home.
+  - Signed in but onboarding not done yet, on any page → `/onboarding?next=…`.
+  - Signed in, opening `/login` or `/signup` → `next`, else Home.
+  - Log out (avatar menu) → `/login`.
+- While the session loads or a redirect is on its way, the gate covers the page with a blank screen, so a signed-out page or the login page never flashes. Pages still render underneath (Next.js validates every route segment for instant navigation).
+- It's a convenience, not security: any client can act as any user, which is fine for a local class demo.
 
 ## 3. Design rules
 
@@ -31,8 +38,8 @@ There is no separate landing page. `/` is the home page and works for everyone.
 
 | Use | When | Examples |
 |---|---|---|
-| **Icon only** | The action is universal and the icon is unmistakable. Always add a tooltip + `aria-label`. | Bookmark (save), stars (rate), search, close (X), remove (trash) in lists, user avatar menu, show/hide password (eye) |
-| **Text only** | Navigation, primary actions, anything where an icon would be a guess | Nav links (Home, Upcoming, Saved, Ratings), Get started, Sign up, Log in, Continue, Save changes, See all |
+| **Icon only** | The action is universal and the icon is unmistakable. Always add a tooltip + `aria-label`. | Bookmark (save), stars (rate), search, close (X), remove (trash) in lists, user avatar menu |
+| **Text only** | Navigation, primary actions, anything where an icon would be a guess | Nav links (Home, Upcoming, My movies), Get started, Sign up, Log in, Continue, Save changes, See all |
 | **Icon + text** | The single most important action on a page with room for a label | "Save" on the movie details page |
 
 **Keep it lean**
@@ -49,54 +56,56 @@ There is no separate landing page. `/` is the home page and works for everyone.
 
 ## 4. Pages
 
-| Route | Page | Guest? | CRUD |
+| Route | Page | Signed out? | CRUD |
 |---|---|---|---|
-| `/` | Home | Yes (hero + rows) | R |
-| `/recommendations` | Full recommendations grid + filters | No | R |
-| `/movies/[id]` | Movie details | Yes (save/rate prompt sign-in) | R, C/U/D rating, C/D saved |
-| `/upcoming` | Upcoming releases | Yes | R |
-| `/search` | Search | Yes | R |
-| `/saved` | Saved movies | Tab visible; shows sign-in gate | R, D |
-| `/ratings` | Your ratings | Tab visible; shows sign-in gate | R, U, D |
-| `/signup`, `/login` | Account | — | C user |
-| `/onboarding` | Pick genres → rate a few movies | No | C preferences, C ratings |
-| `/preferences` | Genres, countries, min rating, account | No | U preferences, D user |
+| `/` | Home: one pick at a time | → /login | R, C/D saved, C/U/D rating, C/D dismissal |
+| `/browse` | Everything at once: banner, taste rows, Trending, Coming soon ("Browse everything instead") | → /login | R |
+| `/recommendations` | Full recommendations grid + filters | → /login | R |
+| `/movies/[id]` | Movie details | → /login | R, C/U/D rating, C/D saved |
+| `/upcoming` | Upcoming releases | → /login | R |
+| `/search` | Search | → /login | R |
+| `/my-movies` | My movies: **Watchlist \| Watched** tabs (`?tab=watched`) | → /login | R/C/D saved, R/C/D watched, R/U/D rating |
+| `/signup`, `/login` | Account (no navbar); `/login` lists the demo users | Yes (signed in → `next` or Home) | C user, R users |
+| `/onboarding` | Pick genres + tap movies you love (one screen, once, right after sign-up; no navbar) | → /login | C preferences, C ratings |
+| `/preferences` | Genres, countries, min rating, account | → /login | U preferences, D user |
 
-**Sign-in gate:** the Saved and Ratings tabs are always in the navbar. When a guest opens one, the page shows a SignInGate in place of the content: icon, "Sign in to see your saved movies" (or "…your ratings"), one line on why ("Save movies now and come back to them anytime"), **Sign up** button and "Log in" link. After signing in they land back on that page. `/recommendations`, `/onboarding` and `/preferences` aren't linked for guests, so opening them directly shows the same gate.
+`/saved` and `/ratings` redirect to the two My movies tabs. "→ /login" keeps the page in `?next=`, so logging in comes back to it (§2).
 
 ### User flow
 
 ```
-                 ┌──────────── Home (guest: hero + rows) ────────────┐
-                 │        │            │             │               │
-            Get started  Search     Movie details   Upcoming     Save / rate
-                 │                       │                           │
-                 ▼                       ▼                           ▼
-              Sign up ──► Onboarding ──► Home (signed in) ◄── Sign-in popup
-                          (genres,        │
-                           rate a few)    ├─ Recommendations (filters)
-                                          ├─ Saved (remove + undo)
-                                          ├─ Your ratings (change / remove)
-                                          └─ Preferences (update → new recs)
+  any page (signed out)
+          │
+          ▼
+  Log in ◄──── "Have an account?" ────► Sign up
+  (username, or a demo user)            (username)
+          │                                  │
+          │                                  ▼
+          │                             Onboarding ── Finish / Skip ──┐
+          ▼                                                           ▼
+  the page you asked for (?next=), else Home: one pick at a time ◄────┘
+          │
+          ├─ Browse everything (banner + taste rows)
+          ├─ Movie details · Search · Upcoming
+          ├─ My movies (watchlist, watched + stars)
+          └─ Avatar menu: Preferences · Log out → Log in
 ```
 
 ## 5. Shared components
 
 | Component | What's on it | Notes |
 |---|---|---|
-| **Navbar** | Wordmark (links home) · Home · Upcoming · Saved · Ratings · search icon · right side | Guest right side: "Log in" text link + "Sign up" button. Signed-in right side: initials avatar → menu (Preferences, Log out). Saved and Ratings are always shown; guests get the sign-in gate. Search icon expands into an input in place. |
-| **MovieCard** | 16:9 Thumbnail (TMDb backdrop + title logo, or text title) · `2024 · Sci-fi, Adventure` (or release date) · `★ 4` if you rated it | Netflix-style landscape. Hover (and keyboard focus) shows the IMDb score (top-left) and bookmark (top-right). If saved, the filled bookmark stays visible; if rated, your score shows read-only (rating happens on the details page). Whole card links to details. Falls back to the poster cropped to 16:9, then a placeholder. On desktop, resting on it for 0.4 s opens the HoverCard; touch screens keep the plain card. |
-| **HoverCard** | Clip (still + title logo until it plays) · bookmark, chevron-down (→ details) · `2024 · 2h 46m · IMDb 8.5 · ★ 4.3 (128)` (upcoming: `Releases Mar 1, 2027`) · `Sci-fi • Adventure` | Netflix-style expanded card, ~1.45× the card's width, floating above the row (portal, so the row's scrolling can't clip it). Grows out of the card (scale, 400 ms ease-out) and shrinks back on close (300 ms); leaving mid-grow or returning mid-shrink turns around from where it is. Reduced motion just fades. Cards at the left/right edge of their row or grid grow inward; it always stays inside the window, below the navbar. While the clip loads, the still slowly zooms in (12 s push-in, off with reduced motion). The clip starts loading hidden 0.12 s into the hover and crossfades in over the still once YouTube's own overlay (title, pause button) has gone, about 4.6 s after it starts playing (5–6 s after the hover); the title logo and its shade fade out while it shows, and it fades out again whenever it pauses. Every hover replays from the start. It stops before the clip's end screen (the last 12% of the clip, at least 12 s and at most 25 s, and never after 2.5 minutes), and pauses while the tab is hidden. Plays with sound (if the browser allows), fading in over ~1 s once any other clip's sound has faded out, and has a mute button; clicking it opens details. Closes when the pointer leaves card and HoverCard, on scroll and on Escape. Mouse only (`(hover: hover)`); guests clicking save get the sign-in popup. No stars: rating is on the details page. |
+| **Navbar** | Wordmark (links home) · Home · Upcoming · My movies · search icon · initials avatar | Avatar → menu (Preferences, Log out → `/login`). Hidden on `/login`, `/signup` and `/onboarding`. Search icon expands into an input in place. |
+| **AuthGate** | Nothing, or a blank full-screen cover | The signed-in-only gate (§2): redirects, and covers the page while the session loads or a redirect is pending. |
+| **MovieCard** | 16:9 Thumbnail (TMDb backdrop + title logo, or text title) · `2024 · Sci-fi, Adventure` (or release date) · your stars once watched | Netflix-style landscape. Hover (and keyboard focus) shows the IMDb score (top-left) and Watched (check) + Watchlist (bookmark) top-right. Active ones stay visible. Once watched, an editable StarRating `sm` sits under the art (§7). Whole card links to details. Falls back to the poster cropped to 16:9, then a placeholder. On desktop, resting on it for 0.4 s opens the HoverCard; touch screens keep the plain card. |
+| **HoverCard** | Clip (still + title logo until it plays) · bookmark, check (Watched), chevron-down (→ details) · `2024 · 2h 46m · IMDb 8.5 · ★ 4.3 (128)` (upcoming: `Releases Mar 1, 2027`) · `Sci-fi • Adventure` | Netflix-style expanded card, ~1.45× the card's width, floating above the row (portal, so the row's scrolling can't clip it). Grows out of the card (scale, 400 ms ease-out) and shrinks back on close (300 ms); leaving mid-grow or returning mid-shrink turns around from where it is. Reduced motion just fades. Cards at the left/right edge of their row or grid grow inward; it always stays inside the window, below the navbar. While the clip loads, the still slowly zooms in (12 s push-in, off with reduced motion). The clip starts loading hidden 0.12 s into the hover and crossfades in over the still once YouTube's own overlay (title, pause button) has gone, about 4.6 s after it starts playing (5–6 s after the hover); the title logo and its shade fade out while it shows, and it fades out again whenever it pauses. Every hover replays from the start. It stops before the clip's end screen (the last 12% of the clip, at least 12 s and at most 25 s, and never after 2.5 minutes), and pauses while the tab is hidden. Plays with sound (if the browser allows), fading in over ~1 s once any other clip's sound has faded out, and has a mute button; clicking it opens details. Closes when the pointer leaves card and HoverCard, on scroll and on Escape. Mouse only (`(hover: hover)`). Once watched, "How was it?" + stars replace the genres line (§7). |
 | **MovieRow** | Heading · "See all" link · MovieCards | Scrolls sideways (240–290px cards); arrows on hover on desktop, swipe on touch. |
 | **MovieGrid** | Responsive grid of MovieCards | 4 / 3 / 2 / 1 columns (landscape cards). |
-| **DevAuthToggle** | "DEV · Sign in / Sign out" pill, bottom-right | Development builds only; flips the mock session between guest and signed in. |
-| **StarRating** | 5 star icons | Hover previews, click sets. `sm` in onboarding, `md` on details and lists. Guests clicking it get the sign-in popup. |
+| **StarRating** | 5 star icons | Hover previews, click sets. `sm` in onboarding, `md` on details and lists. |
 | **RatingBadge** | Icon + number | Read-only. Variants: `IMDb 8.5`, `★ 4.3 (128)`. |
 | **SaveButton** | Bookmark icon (outline / filled) | Icon-only on cards; icon + "Save"/"Saved" on details. |
 | **GenreChip** | Pill, toggles on/off | Used in onboarding, preferences, filters. |
 | **FilterBar** | Genre · Country · Min rating · Year dropdowns · "Clear" (only when a filter is set) | On `/recommendations` only. |
-| **SignInGate** | In-page panel: icon · "Sign in to see your …" · one reason line · Sign up / Log in | Replaces the content of signed-in-only pages for guests. |
-| **SignInPrompt** | Modal: "Sign in to rate *Title*" · Not now / Log in / Sign up | Remembers the pending action. |
 | **Toast** | One line + optional Undo, bottom center, 5 s | "Removed from saved · Undo" |
 | **EmptyState** | Icon · one line · one button | |
 | **SkeletonCard** | Gray poster-shaped block | Loading placeholder |
@@ -104,19 +113,20 @@ There is no separate landing page. `/` is the home page and works for everyone.
 ## 6. Screen by screen
 
 ### Home `/`
-**Guest**
-- Hero: headline "Stop wasting nights on bad movies", one line under it, **Get started** button. Nothing else (no second button; people scroll).
-- Row: **Trending this week** + See all → `/search?sort=trending`
-- Row: **Coming soon** + See all → `/upcoming`
+**One pick at a time** (`components/TonightPick.tsx`, logic in `lib/tonight.ts`). Rows gave too much freedom; Home now answers "what should I watch tonight?" with one movie.
+- **Picks:** 5 per batch from the engine's tastes, taking turns (each taste's best, then each taste's second best...), so divergent tastes alternate. The batch is fixed once made, so saving a movie doesn't reshuffle the rest.
+- **The pick is a billboard** as big as the old home banner (full page width, same height; poster on phones), with everything on top of the image. The image starts a slow push-in right away (the 12 s Ken Burns zoom), and on screens 768px and wider the clip loads behind it and crossfades in once YouTube's overlay is gone (~5 s), so the zoom fills the wait. Muted, with a sound button top-right; while it plays the plot and facts fold away and the title shrinks, but the choices stay. Same stop rules as the banner clip; reduced motion gets the still image.
+- **On the billboard:** "Tonight's pick" (later: "Pick N") · title logo (links to details) · `2023 · 1h 35m · Horror · Thriller` · plot (2–3 lines) · reason, labelled honestly: **Because you liked *X* and *Y***, **Popular in *Sci-fi*** (favorite genres only), **Popular right now** (no input).
+- **Three choices:** **Save for tonight** (watchlist), **Not tonight** (dismiss), **I've seen it** → "How was it?" **Liked it** / **Not for me** (stored as 5 / 1 stars through `THUMB_STARS`; the star scale is still an open team decision). At the newest pick a first choice moves on to the next pick.
+- **Changing your mind:** on an earlier pick the buttons show the current choice and a line says what you chose ("You skipped this one. Changed your mind? Save it now."). Another button switches it in place, the selected one clears it, and "Haven't seen it after all" removes the rating. A "Back to pick N" link returns to where you were. Every choice shows a toast with **Undo** (5 s).
+- **Going back (no Previous button):** dots above the pick (clickable once reached; saved = yellow), **Next** (only up to the newest pick reached), and a **Tonight so far** strip: a small card per reached pick with its choice, a small dot for each pick still ahead. Reaching a pick grows its dot into the card; reduced motion skips the animation.
+- **After 5:** "That's tonight's 5", what was saved, each pick with its choice and **Change**, **Show me 5 more** (the next 5, skipping ones shown this visit) and **Go to My movies**.
+- **Browse everything instead** (under the strip) → `/browse`, which keeps the previous home: banner, one row per taste, Trending, Coming soon in your genres. (The "Rate N more movies to sharpen your picks" nudge is gone: "I've seen it" on the picks collects ratings instead.)
+- Tracked: `tonight_choice`, `tonight_undo`, `tonight_jump`, `tonight_finished`, `tonight_more`, `tonight_browse` (`lib/track.ts`).
 
-**Signed in**
-- Row: **Recommended for you** + See all → `/recommendations`
-- Row: **Trending this week**
-- Row: **Coming soon in your genres** → `/upcoming`
+On desktop, resting on any card opens its HoverCard (clip, save, facts, genres; see §5).
 
-**Both:** on desktop, resting on any card opens its HoverCard (clip, save, facts, genres; see §5).
-
-**Banner clip (both):** on screens 768px and wider, the banner slide that's showing plays its clip behind the text, like Netflix's billboard. It starts loading 0.6 s after the slide comes into view and crossfades in over the backdrop once YouTube's overlay is gone (~5 s). It's muted by default and has its own sound button on the right, above the dots. While it plays, the label, facts and overview fold away and the title logo shrinks; they come back when it stops. It stops when you switch slides or scroll the banner more than halfway off screen, and it uses the same stop rules as the hover clip. While a hover card is open the banner clip fades out and pauses, so only one clip plays at a time; it resumes muted when the card closes, and never turns its sound back on by itself. Phones (poster banner) and reduced-motion users get the still only.
+**Banner clip** (`/browse`): on screens 768px and wider, the banner slide that's showing plays its clip behind the text, like Netflix's billboard. It starts loading 0.6 s after the slide comes into view and crossfades in over the backdrop once YouTube's overlay is gone (~5 s). It's muted by default and has its own sound button on the right, above the dots. While it plays, the label, facts and overview fold away and the title logo shrinks; they come back when it stops. It stops when you switch slides or scroll the banner more than halfway off screen, and it uses the same stop rules as the hover clip. While a hover card is open the banner clip fades out and pauses, so only one clip plays at a time; it resumes muted when the card closes, and never turns its sound back on by itself. Phones (poster banner) and reduced-motion users get the still only.
 
 ### Recommendations `/recommendations`
 - Heading **Recommended for you**
@@ -139,7 +149,7 @@ There is no separate landing page. `/` is the home page and works for everyone.
 
 ### Upcoming `/upcoming`
 - Heading **Coming soon**
-- Signed in: segmented toggle **Your genres | All** (guests see All, no toggle)
+- Segmented toggle **Your genres | All**
 - Grid grouped by month headers ("January 2027")
 - Cards show the release date under the title instead of the genre (always visible, since there's no IMDb score yet)
 
@@ -149,39 +159,38 @@ There is no separate landing page. `/` is the home page and works for everyone.
 - Before typing: Trending grid
 - No results: "No movies match "xyz""
 
-### Saved `/saved`
-- Heading **Saved** + count, e.g. "Saved · 12"
-- Sort dropdown: Date added / Release date / Title
-- MovieGrid with filled bookmarks; clicking a bookmark removes the movie → Toast with Undo
-- Empty: bookmark icon · "Save movies to watch later" · **Browse movies**
-
-### Your ratings `/ratings`
-- Heading **Your ratings** + count
-- Sort dropdown: Recent / Highest / Lowest
-- List rows (not cards): poster thumbnail · title + year · StarRating `md` (click to change in place) · review snippet (1 line, if any) · trash icon
-- Trash → row disappears → Toast with Undo
-- Empty: star icon · "Rate movies to get better picks" · **Browse movies**
+### My movies `/my-movies`
+- Heading **My movies**, segmented tabs **Watchlist 3 | Watched 12** (`?tab=watched`)
+- **Watchlist**: MovieGrid, newest first. Empty: bookmark · "Add movies you want to watch" · **Browse movies**
+- **Watched**: list rows: poster thumbnail · title + year ("Not rated yet" under it if unrated) · StarRating `md` (click to change in place) · trash. Trash on a rated movie takes two clicks (it deletes the rating too). Empty: check · "Mark movies you've watched, then rate them"
+- Replaces the old Saved and Ratings pages.
 
 ### Sign up `/signup` and Log in `/login`
-- Centered card, wordmark above
-- Sign up fields: Username · Email · Password (eye icon to show/hide) · **Create account**
-- Log in fields: Username or email · Password · **Log in**
-- One line at the bottom linking to the other page ("Have an account? Log in")
-- Errors appear under the field ("That username's taken")
+- Centered card, wordmark above, no navbar. Signed-out visitors land here (§2).
+- One field: **Username** (3–30 letters, digits or underscores), then **Create account** / **Log in**. No email or password: the backend has none.
+- One line under the button linking to the other page ("New here? Sign up" / "Have an account? Log in"), keeping `?next=`.
+- `/login` only: **Or pick an account**, a button per user from `GET /api/users` (the seeded `fake_` demo users, plus anyone who signed up on this browser while it's mocked). One click logs in.
+- Errors appear under the field: "Use 3-30 letters, numbers or underscores" (checked before sending), "That username's taken" (`POST /api/users` 409), "No account with that name" (`POST /api/login` 404).
+- After a sign-up: onboarding. After a log in: `?next=`, else Home. The form doesn't navigate itself; AuthGate moves you once the session changes.
 
 ### Onboarding `/onboarding`
-- Step indicator: "1 of 2"
-- **Step 1 — genres**: heading "What do you like to watch?", GenreChip grid, **Continue** (error if fewer than 3 picked)
-- **Step 2 — rate a few**: heading "Rate movies you've seen", 10 popular posters each with StarRating `sm`, **Finish** button and "Skip" text link
-- Finish → Home (signed in)
-- Countries and min rating are left at defaults here and set later in Preferences, to keep sign-up short.
+Shown once, right after **Create account**, never on log-in. AuthGate sends a new account here from any page (keeping `?next=`) and signed-out visitors to `/login`; signed-in users who already finished go straight on. Research: `docs/research/cold-start-onboarding.md`.
+- One screen. Heading "What do you like to watch?"
+- **Genres**: "Pick 3 or more genres", GenreChip grid. Saved as favorite genres (PUT preferences).
+- **"Tap movies you love"**: a poster wall, 10 at a time + **Show more**. Order: released movies by popularity within the picked genres, skipping the very top on the real catalog, with a wildcard from another genre every 5th slot (Rashid et al.: popularity finishes fastest; entropy alone and random lists fail).
+- Tapping a poster = loved (heart, rose ring); it's saved as a **5-star rating** (the engine's strongest signal) and shows as 5★ in My movies, editable later. Loving one slides 2 similar movies in right after it.
+- **Haven't seen it** (eye-off, top-right of each poster) swaps it out for the next one.
+- Sticky bar: progress dots toward **5** (soft goal) · **Skip for now** (always there, saves nothing) · **Finish** (enabled once anything is picked).
+- Finish / Skip → back to where they were headed (`?next=`, e.g. the page they opened before logging in), else Home.
+- Countries and min rating stay in Preferences, to keep sign-up short.
+- Tracked: started, genre toggled, loved, not seen, show more, finished/skipped (with counts and seconds) (`lib/track.ts`, console only for now).
 
 ### Preferences `/preferences`
 - **Genres**: GenreChip grid
 - **Countries**: GenreChip-style pills for common countries
 - **Minimum IMDb rating**: slider 0–9 with the value shown
 - **Save changes** button → Toast "Preferences saved"
-- **Account** section: username and email (read-only), **Log out**, "Delete account" (red text → confirm dialog, the one irreversible action in the app)
+- **Account** section: username (read-only), **Log out**, "Delete account" (red text → confirm dialog, the one irreversible action in the app)
 
 ## 7. Rating system
 
@@ -191,6 +200,13 @@ There is no separate landing page. `/` is the home page and works for everyone.
 - Each movie shows the **community average** and count next to its IMDb rating.
 - Ratings feed the recommender: highly rated movies push similar genres up, 1–2 star movies push them down. Rated movies are excluded from recommendations.
 - Ratings are optimistic: stars fill in instantly and roll back with an error toast if the request fails.
+
+**Watched, watchlist and rating** (stars only come up after **Watched**)
+- Cards, hover cards and details have **Watchlist** (bookmark) and **Watched** (check) buttons. Upcoming movies only get Watchlist.
+- Clicking Watched marks it and slides in "How was it?" + stars (hover card: in place of the genres; card: under the art; details: under the buttons). Rating is optional.
+- Marking watched takes the movie off the watchlist. Rating marks it watched. "Remove" deletes only the rating; the movie stays watched.
+- Un-watching a rated movie also deletes the rating, so it takes two clicks: the first turns the button red ("Click again to remove your rating") for 3 s.
+- Watched needs the backend's proposed `watched` table (§8).
 
 **DB change for the backend team** (User —rates— Movie, many-to-many):
 ```sql
@@ -214,11 +230,12 @@ JSON over HTTP. Field names match the ER diagram.
 
 | Method | Endpoint | Purpose | Auth |
 |---|---|---|---|
-| POST | `/api/users` | Sign up `{username, email, password}` | — |
-| POST | `/api/login` | Log in → `{user_id, username}` | — |
+| POST | `/api/users` | Sign up `{username}` → 201 `{user_id, username}`; 409 if taken | — |
+| POST | `/api/login` | Log in `{username}` → `{user_id, username}`; 404 if unknown | — |
+| GET | `/api/users` | All users `[{user_id, username}]`: the demo-user buttons on `/login` | — |
 | DELETE | `/api/users/:id` | Delete account | ✓ |
 | GET | `/api/genres` | All genres | — |
-| GET | `/api/movies/trending?genre=&limit=` | Trending movies (guest home) | — |
+| GET | `/api/movies/trending?genre=&limit=` | Trending movies (`/browse`, onboarding's poster wall) | — |
 | GET | `/api/movies/upcoming?genres=` | Upcoming releases | — |
 | GET | `/api/movies/search?q=` | Search by title | — |
 | GET | `/api/movies/:id` | Details (+ `avg_rating`, `rating_count`) | — |
@@ -230,8 +247,21 @@ JSON over HTTP. Field names match the ER diagram.
 | GET | `/api/users/:id/ratings` | All my ratings | ✓ |
 | PUT | `/api/users/:id/ratings/:movie_id` | Create or update `{rating, review}` | ✓ |
 | DELETE | `/api/users/:id/ratings/:movie_id` | Remove rating | ✓ |
+| GET | `/api/users/:id/watched` | **Proposed.** `[Movie]` newest first, with `user_stars` | ✓ |
+| PUT | `/api/users/:id/watched/:movie_id` | **Proposed.** Mark watched (204, idempotent); also removes it from saved; 400 if not released | ✓ |
+| DELETE | `/api/users/:id/watched/:movie_id` | **Proposed.** Unmark; also deletes the rating | ✓ |
+| POST | `/api/users/:id/recommendations/:movie_id/dismiss` | "Not tonight" on a Home pick (204). Already in the backend contract | ✓ |
+| DELETE | `/api/users/:id/recommendations/:movie_id/dismiss` | **Proposed.** Undo a dismissal (Undo, or Save on a skipped pick); clears `recommendation.dismissed` (204) | ✓ |
 
-When a user is logged in, movie responses include `user_stars` and `is_saved`. Field names follow the backend (PR #1): `title`, `overview`, `user_stars`, `countries`.
+**Proposed for the backend (needs Carl's OK; schema change for the team):**
+- `watched(user_id, movie_id, watched_at)`, PK `(user_id, movie_id)`, `ON DELETE CASCADE` on both. Existing ratings imply watched (backfill: one row per rating).
+- `PUT ratings` also inserts the `watched` row and deletes the `saved` row.
+- `Movie` gets `is_watched` (like `is_saved`).
+- Engine: `UserInput.watched`; watched movies are excluded from candidates like rated ones. Weight for watched-but-unrated: 0 (Carl's call; a small positive like `saved_weight` is the other option).
+- Optional: `rating.source` (`'onboarding'` / `'app'`) so onboarding picks can be down-weighted later.
+- In the UI, "Watchlist" is the backend's `saved` list (+0.5 in the engine); only the label changed.
+
+When a user is logged in, movie responses include `user_stars`, `is_saved` (and proposed `is_watched`). `GET recommendations` returns `{run_id, created_at, tastes: [{taste_no, label, because: [titles], movies: [Movie + score]}]}`; each taste is a home row. Field names follow the backend (PR #1): `title`, `overview`, `user_stars`, `countries`.
 
 ```ts
 type Movie = {
@@ -261,8 +291,9 @@ Auth is kept simple for the class project: the backend returns `user_id` on logi
 
 ```
 app/
-  layout.tsx              root layout + Navbar + Toast host
-  page.tsx                home (guest hero / signed-in rows)
+  layout.tsx              root layout + AuthGate + Navbar
+  page.tsx                home (one pick at a time)
+  browse/page.tsx         everything at once (banner + rows)
   recommendations/page.tsx
   movies/[id]/page.tsx
   upcoming/page.tsx
@@ -276,19 +307,20 @@ app/
 components/
   Navbar.tsx  MovieCard.tsx  MovieRow.tsx  MovieGrid.tsx
   StarRating.tsx  RatingBadge.tsx  SaveButton.tsx  GenreChip.tsx
-  FilterBar.tsx  SignInGate.tsx  SignInPrompt.tsx  Toast.tsx  EmptyState.tsx  SkeletonCard.tsx
+  FilterBar.tsx  AuthGate.tsx  AuthForm.tsx  Toast.tsx  EmptyState.tsx  SkeletonCard.tsx
 lib/
   api.ts                  every backend call lives here
   mock-data.ts            fake movies/genres until the backend is ready
+  mock-users.ts           the seeded demo users until GET /api/users is live
   types.ts                Movie, Rating, User, Preferences
-  auth-context.tsx        current user + pending action for SignInPrompt
+  session.ts              current user + their lists (mock, localStorage)
 ```
 
 ## 10. Build order
 
 1. **Scaffold**: Next.js + TS + Tailwind + lucide-react, layout, Navbar, mock data, `lib/api.ts`.
-2. **Browse**: MovieCard, MovieRow, MovieGrid, RatingBadge, Home (guest), Movie details, Search, Upcoming.
-3. **Accounts**: signup, login, auth context, SignInPrompt, onboarding.
+2. **Browse**: MovieCard, MovieRow, MovieGrid, RatingBadge, Home, Movie details, Search, Upcoming.
+3. **Accounts**: username-only signup and login, demo users, AuthGate, onboarding.
 4. **Rating system**: StarRating, rate from card + details, review, Your ratings page.
 5. **Saved**: SaveButton, Saved page, Toast with Undo.
 6. **Signed-in home, Recommendations + FilterBar, Preferences.**

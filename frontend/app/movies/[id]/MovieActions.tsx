@@ -1,53 +1,63 @@
 "use client";
 
-import { Bookmark, Pencil } from "lucide-react";
+import { Bookmark, Check, Pencil, X } from "lucide-react";
 import { useState } from "react";
-import { useSignInPrompt } from "@/components/SignInPrompt";
 import { StarRating } from "@/components/StarRating";
-import { session, useSession } from "@/lib/session";
+import { session } from "@/lib/session";
+import type { Movie } from "@/lib/types";
+import { useMovieActions } from "@/lib/use-movie-actions";
 
-type Props = { movieId: number; title: string; upcoming: boolean };
+// Watchlist and Watched buttons; once watched, your rating and review. Upcoming movies can go on the
+// watchlist but can't be watched or rated yet.
+export function MovieActions({ movie }: { movie: Movie }) {
+  const actions = useMovieActions(movie);
+  const { ready, released, onList, watched, rating, review, armed } = actions;
 
-// Save, your rating, and your review. Upcoming movies can be saved but not rated.
-export function MovieActions({ movieId, title, upcoming }: Props) {
-  const { ready, user, saved, ratings, reviews } = useSession();
-  const prompt = useSignInPrompt();
-  const isSaved = saved.includes(movieId);
-  const myRating = ratings[movieId] ?? null;
-
-  const toggleSave = () =>
-    user ? session.toggleSaved(movieId) : prompt(`Sign in to save ${title}`);
-  const rate = (value: number | null) =>
-    user ? session.rate(movieId, value) : prompt(`Sign in to rate ${title}`);
-
-  // Avoid flashing the guest state before the session is read.
+  // Hold the space until the session is read (AuthGate normally waits for it already).
   if (!ready) return <div className="mt-8 h-24" />;
+
+  const button = "flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors";
+  const primary = "bg-foreground text-background hover:bg-white/85";
+  const secondary = "border border-white/15 hover:bg-white/5";
 
   return (
     <div className="mt-8 space-y-6">
-      <button
-        type="button"
-        onClick={toggleSave}
-        aria-pressed={isSaved}
-        className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium ${
-          isSaved
-            ? "border border-white/15 hover:bg-white/5"
-            : "bg-foreground text-background hover:bg-white/85"
-        }`}
-      >
-        <Bookmark size={16} className={isSaved ? "fill-foreground" : ""} />
-        {isSaved ? "Saved" : "Save"}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={actions.toggleWatchlist}
+          aria-pressed={onList}
+          className={`${button} ${onList || watched ? secondary : primary}`}
+        >
+          <Bookmark size={16} className={onList ? "fill-foreground" : ""} />
+          {onList ? "On your watchlist" : "Watchlist"}
+        </button>
+        {released && (
+          <button
+            type="button"
+            onClick={actions.toggleWatched}
+            aria-pressed={watched}
+            className={`${button} ${armed ? "border border-red-400/70 bg-red-500/15 text-red-200" : secondary}`}
+          >
+            {armed ? (
+              <X size={16} />
+            ) : (
+              <Check size={16} strokeWidth={watched ? 3 : 2} className={watched ? "text-emerald-400" : ""} />
+            )}
+            {armed ? "Click again to remove your rating" : watched ? "Watched" : "Mark as watched"}
+          </button>
+        )}
+      </div>
 
-      {!upcoming && (
-        <div>
+      {released && watched && (
+        <div className="motion-safe:animate-pop-in">
           <div className="flex items-center gap-3">
-            <span className="text-sm text-muted">Your rating</span>
-            <StarRating value={myRating} onChange={rate} size="md" label={title} />
-            {myRating && (
+            <span className="text-sm text-muted">{rating ? "Your rating" : "How was it?"}</span>
+            <StarRating value={rating} onChange={actions.rate} size="md" label={movie.title} />
+            {rating && (
               <button
                 type="button"
-                onClick={() => rate(null)}
+                onClick={() => actions.rate(null)}
                 className="text-sm text-muted underline-offset-4 hover:text-foreground hover:underline"
               >
                 Remove
@@ -55,9 +65,7 @@ export function MovieActions({ movieId, title, upcoming }: Props) {
             )}
           </div>
           {/* A review is part of a rating (same DB row), so it only appears once you've rated. */}
-          {myRating && (
-            <Review key={movieId} movieId={movieId} text={reviews[movieId] ?? null} />
-          )}
+          {rating && <Review key={movie.movie_id} movieId={movie.movie_id} text={review} />}
         </div>
       )}
     </div>
