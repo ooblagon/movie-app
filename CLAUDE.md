@@ -54,11 +54,10 @@ scripts/import_tmdb.py   team only, run once: TMDb API -> data/*.csv.gz snapshot
 The API exists because a browser app can't safely hold database credentials, so the API is the only database
 client.
 
-**Stub mode (until `db/` exists).** Without `config.ini`, `db.get_db()` yields `None` and every service function
-uses the in-memory `services/fake_data.py` instead of SQL. Each service function already has its final signature
-and return shape, and its docstring says what the SQL should do. Switch functions to SQL one at a time; the API
-layer doesn't change. Delete `fake_data.py` once nothing uses it. `tests/test_fake_api.py` holds edge-case tests
-against the fake data (for us, likely not submitted).
+**MySQL is required.** Every service runs SQL. Without `config.ini`, endpoints that need the database return 503
+"Database not set up" and `/api/health` reports `"db": false`. Every movie list goes through one query,
+`services/cards.py` (`CARD_SELECT`): it joins genre and country names, the community rating and the user's own
+rating and saved row, and callers append their JOINs, WHERE, ORDER BY and LIMIT.
 
 ## Repo layout
 
@@ -70,7 +69,7 @@ movie-recommender/
 │   ├── config.py              # reads config.ini
 │   ├── db.py                  # connect() and the get_db() FastAPI dependency
 │   ├── api/                   # main.py (app, CORS, lifespan, MySQL error handler) + routers
-│   ├── services/              # users, catalog, prefs, ratings, saved, recs: all SQL is here
+│   ├── services/              # users, catalog, prefs, ratings, saved, recs + cards (the Movie query): all SQL
 │   └── engine/                # recommendation engine (NumPy)
 ├── frontend/                  # Next.js app, the frontend teammate's. DO NOT EDIT
 ├── FRONTEND_PLAN.md           # the frontend teammate's plan (screens, API wishes, image rules). DO NOT EDIT
@@ -118,23 +117,29 @@ cd frontend && npm install && npm run dev   # the frontend, http://localhost:300
 
 Placeholder names; the team's `db/` wins wherever it differs.
 
-- `users(user_id PK, username UNIQUE, created_at)`: no password or email column
+- `users(user_id PK, username UNIQUE, min_rating NULL CHECK 0-10, created_at)`: no password or email column;
+  the minimum-rating preference lives here
 - `movie(movie_id PK = TMDb id, title, original_title, original_language, overview, release_date NULL, runtime_min
   NULL, popularity, vote_average, vote_count, poster_path, backdrop_path, logo_path, video_key, adult)`. Image
   fields are TMDb paths, not URLs. OMDb adds `imdb_id, imdb_rating, age_rating, awards` (NULL unless enriched).
 - `genre(genre_id PK, name)`, `movie_genre(movie_id, genre_id)` with PK on both. Names as the frontend shows them:
   TMDb's "Science Fiction" is stored as "Sci-fi" and "TV Movie" is left out (18 genres).
 - `country(code PK, name)`, `movie_country(movie_id, code)` with PK on both
-- `rating(user_id, movie_id, rating 1-5, review VARCHAR(500) NULL, created_at, updated_at)`, PK
+- `rating(user_id, movie_id, rating CHECK 1-5, review VARCHAR(500) NULL, created_at, updated_at)`, PK
   `(user_id, movie_id)` (the shape `FRONTEND_PLAN.md` proposes)
 - `saved(user_id, movie_id, saved_at)`, PK `(user_id, movie_id)`
-- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`, and a nullable minimum rating per user
-- `recommendation_run(run_id PK, user_id, created_at, params JSON)`
+- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`
+- `db/02_views_procs.sql`: `sp_check_released(movie_id)` and the `rating_released_insert` / `_update` triggers
+  that call it, so rating an unreleased movie fails with 1644 (400)
+- `recommendation_run(run_id PK, user_id, created_at, params TEXT)`: `params` is JSON written by the service:
+  `{"engine": the EngineConfig values and M, "filters": the request's filters, "tastes": [{taste_no, label,
+  because (movie ids)}]}`. The schema has no columns for labels, so they live here; titles are looked up on read.
+- `recommendation.rank` runs 1..n across the whole run, in pick order (by taste, then score).
 - `recommendation(run_id, movie_id, rank, score, taste_no, dismissed)`, PK `(run_id, movie_id)`
 - Every table that references `users` uses `ON DELETE CASCADE`, so deleting an account removes the user's data.
 - `dataset_meta(name PK, value)`: the importer records the snapshot version here
-- Browse uses the team's `sp_filter_movies(genre_id, country, min_rating, year_from, year_to, limit, offset)`,
-  where NULL means "no filter". Until it exists, write the equivalent parameterized `SELECT` in the catalog service.
+- Browse is a parameterized `SELECT` in `services/catalog.py` where each filter is `(%s IS NULL OR ...)`, the
+  contract a future `sp_filter_movies(genre_id, country, min_rating, year_from, year_to, limit, offset)` would have.
 
 ## SQL rules
 
@@ -163,7 +168,8 @@ Placeholder names; the team's `db/` wins wherever it differs.
 | MySQL error | Typical cause | HTTP response |
 | --- | --- | --- |
 | 1062 duplicate entry | A repeated insert | 409, or success where the endpoint is idempotent |
-| 1452 foreign key fails | Unknown movie or user id | 404 |
+| 1452 or 1216 foreign key fails | Unknown movie or user id (`movie_app` gets 1216, which hides the key details) | 404 |
+| 3819 CHECK constraint fails | A value out of range (normally caught by the API's validation first) | 400 |
 | 1644 from `SIGNAL SQLSTATE '45000'` | A procedure rejected the input | 400 with the procedure's message |
 | 2003 can't connect | MySQL isn't running | 503 "Database unavailable" |
 | Anything else | A bug | 500; log the details, never return SQL |
@@ -176,14 +182,18 @@ Placeholder names; the team's `db/` wins wherever it differs.
 1. Prompt for a MySQL admin login with `getpass`; never save it.
 2. Run in this order: `db/01_schema.sql`, then load `data/*.csv.gz`, then `db/02_views_procs.sql` (views,
    procedures and triggers come after the bulk load so triggers don't fire during it), then seed the fake users
-   (same code as `seed_fake_users.py`).
-3. Create `movie_app` with `CREATE USER IF NOT EXISTS` followed by `ALTER USER` (a new random password each run),
-   granting only `SELECT, INSERT, UPDATE, DELETE, EXECUTE` on the database. Host `'localhost'`, or `'%'` if MySQL
-   runs in Docker.
-4. Write `config.ini` and print the next command.
+   (same code as `seed_fake_users.py`) unless `--no-seed`.
+3. Create `movie_app` with `CREATE USER IF NOT EXISTS` followed by `ALTER USER`, granting only
+   `SELECT, INSERT, UPDATE, DELETE, EXECUTE` on the database. Host `'localhost'`, or `'%'` with `--docker`. The
+   password is reused from `config.ini` when there is one (so building the test database doesn't break the app's
+   login), otherwise a new random one.
+4. Write `config.ini` and print the next command. A `--sample` run leaves an existing `config.ini` pointing at the
+   app's database.
 
-- Flags: `--reset` (drop without asking), `--database NAME`, `--sample` (small subset, used for the test
-  database), `--no-seed`. If the database exists and `--reset` wasn't given, ask before dropping it.
+- Flags: `--reset` (drop without asking), `--database NAME`, `--no-seed`, `--sample` (300 released + 30 upcoming movies, used
+  for the test database; its snapshot version gets a `-sample` suffix so the catalog cache never mixes the two),
+  `--host`, `--port`, `--docker`. If the database exists and `--reset` wasn't given, ask before dropping it.
+- `scripts/load_data.py` (the teammate's loader, CSVs only) is superseded by `setup_db.py`.
 - Load the CSVs with `csv` + `gzip` and `executemany` in batches of 5,000 (PyMySQL turns these into multi-row
   INSERTs). Don't use `LOAD DATA LOCAL INFILE`: MySQL 8 servers disable it by default.
 - The `.sql` files may use `DELIMITER`, which is a mysql-client command, not SQL. Run them with this (tested):
@@ -220,9 +230,12 @@ def run_sql_file(conn, path):
 ## Seed data: fake users and reviews
 
 The database will be filled with fake users and reviews, so the engine has data and demos look realistic.
-`scripts/seed_fake_users.py` (also run by `setup_db.py`):
+`scripts/seed_fake_users.py` (also run by `setup_db.py`, which passes its own connection to `seed()`). Run on its
+own, it logs in as `movie_app` from `config.ini`; `--database NAME` seeds another database, `--reset` recreates.
 
-- **Deterministic:** a fixed random seed, so every run produces the same users and reviews.
+- **Deterministic:** a fixed random seed, so every run produces the same users and reviews (timestamps count back
+  from today). Taste pools come from SQL (relational division: movies having every genre of the taste); tastes
+  with fewer than 25 recognizable movies aren't handed out, so every user gets 20-60 ratings.
 - **Identifiable:** usernames start with `fake_`. `--reset` deletes those users with their ratings, saved movies
   and preferences, then recreates them.
 - **About 50 users**, each with 1-3 tastes (genre combinations) and 20-60 ratings: mostly 4-5 stars on movies that
@@ -458,8 +471,11 @@ are the plan, not settled decisions.
 ## Testing
 
 - `pytest` uses a separate database: `python scripts/setup_db.py --database movie_rec_test --sample --reset`
-  (includes the fake users).
-- API tests use FastAPI's `TestClient`; engine tests use plain arrays.
+  (includes the fake users). `MOVIEREC_TEST_DB=name pytest` points the tests at another database. Without the
+  test database the API tests skip with that command; the engine tests always run.
+- API tests (`tests/test_api.py`) use FastAPI's `TestClient` and log in as `movie_app`. They create users named
+  `zz_test_...` and delete them after each test, and read the movie ids they need with SQL, never hard-coded.
+- Engine tests use plain arrays.
 - Must pass:
   - sign up then log in returns the same user; a taken username gets 409;
   - an unknown user gets 404;

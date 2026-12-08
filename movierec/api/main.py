@@ -45,7 +45,9 @@ def service_error(request, exc):
 
 MYSQL_ERRORS = {  # MySQL error number -> (HTTP status, message)
     1062: (409, "Already exists"),
+    1216: (404, "Unknown id"),  # a foreign key fails: MySQL sends 1216 or 1452 depending on privileges
     1452: (404, "Unknown id"),
+    3819: (400, "Value out of range"),  # a CHECK constraint failed
     2003: (503, "Database unavailable"),
 }
 

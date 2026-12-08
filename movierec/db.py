@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 
 import pymysql
+from fastapi import HTTPException
 from pymysql.cursors import DictCursor
 
 from movierec import config
@@ -17,12 +18,11 @@ def connect():
 
 
 def get_db():
-    """FastAPI dependency. Yields None while there is no config.ini; the stub services ignore it."""
+    """FastAPI dependency: one connection per request."""
     if config.MYSQL is None:
-        yield None
-    else:
-        with connect() as conn:
-            yield conn
+        raise HTTPException(503, "Database not set up: run python scripts/setup_db.py")
+    with connect() as conn:
+        yield conn
 
 
 def ping():
