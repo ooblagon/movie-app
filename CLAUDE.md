@@ -120,7 +120,7 @@ cd frontend && npm install && npm run dev   # the frontend, http://localhost:300
 Placeholder names; the team's `db/` wins wherever it differs.
 
 - `users(user_id PK, username UNIQUE, password_hash VARCHAR(255) NOT NULL, min_rating NULL CHECK 0-10,
-  created_at)`: `password_hash` is the argon2id string (settings and salt included); the minimum-rating preference
+  taste_changed_at DATETIME(6) NULL, created_at)`: `password_hash` is the argon2id string (settings and salt included); the minimum-rating preference
   lives here
 - `user_session(token_hash CHAR(64) PK, user_id, created_at, expires_at)`: one row per login, 30 days; the
   SHA-256 of the token, never the token
@@ -133,10 +133,14 @@ Placeholder names; the team's `db/` wins wherever it differs.
 - `rating(user_id, movie_id, rating CHECK 1-5, review VARCHAR(500) NULL, created_at, updated_at)`, PK
   `(user_id, movie_id)` (the shape `FRONTEND_PLAN.md` proposes)
 - `saved(user_id, movie_id, saved_at)`, PK `(user_id, movie_id)`
-- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`
-- `db/02_views_procs.sql`: `sp_check_released(movie_id)` and the `rating_released_insert` / `_update` triggers
-  that call it, so rating an unreleased movie fails with 1644 (400)
-- `recommendation_run(run_id PK, user_id, created_at, params TEXT)`: `params` is JSON written by the service:
+- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`, `user_movie_pref(user_id, movie_id)`
+  (movies picked as liked, e.g. during onboarding: liked but unrated)
+- `db/02_views_procs.sql`: `sp_check_released(movie_id, message)`, called by the `rating_released_insert` /
+  `_update` triggers and `movie_pref_released_insert`, so rating or picking an unreleased movie fails with
+  1644 (400). It also has `sp_touch_taste(user_id)` and AFTER INSERT/UPDATE/DELETE triggers on `rating`,
+  `saved` and the three `user_*_pref` tables, plus a BEFORE UPDATE trigger on `users.min_rating`, that stamp
+  `users.taste_changed_at` whenever what the engine sees about a user changes
+- `recommendation_run(run_id PK, user_id, created_at DATETIME(6), params TEXT)`: `params` is JSON written by the service:
   `{"engine": the EngineConfig values and M, "filters": the request's filters, "tastes": [{taste_no, label,
   because (movie ids)}]}`. The schema has no columns for labels, so they live here; titles are looked up on read.
 - `recommendation.rank` runs 1..n across the whole run, in pick order (by taste, then score).
@@ -279,7 +283,9 @@ Shapes:
   URLs and picks sizes), `video_key` (YouTube key), `vote_average, vote_count` (TMDb), `imdb_rating, age_rating,
   awards` (OMDb; null unless enriched), `avg_rating` (our users' 1-5 average, or null) and `rating_count`,
   `user_stars` (int or null), `is_saved` (bool). Nullable fields are null when unknown.
-- `Preferences`: `genre_ids` (ints), `country_codes` (ISO 3166-1), `min_rating` (0-10 or null).
+- `Preferences`: `genre_ids` (ints), `country_codes` (ISO 3166-1), `movie_ids` (liked movies, at most 50; the
+  onboarding picks), `min_rating` (0-10 or null). Onboarding is one `PUT` of all of them: one transaction, an
+  unknown id gives 404 and an unreleased movie 400, and either leaves the old preferences in place.
 - `Rating`: `movie_id, rating` (1-5), `review` (max 500 characters, or null), `updated_at`.
 - `Recommendations`: `run_id, created_at, tastes: [{taste_no, label, because: [titles], movies: [Movie + score]}]`.
   The frontend shows each taste as a "Because you liked X" row.
@@ -308,7 +314,7 @@ Shapes:
 | `GET /api/users/{user_id}/saved` | | `[Movie]`, newest first | 2 |
 | `POST /api/users/{user_id}/saved` | `{movie_id}` | 204, idempotent | 2 (save) |
 | `DELETE /api/users/{user_id}/saved/{movie_id}` | | 204 | 2 |
-| `GET /api/users/{user_id}/recommendations` | `genre, country, min_rating, year` | `Recommendations`: latest run (made if none); any filter makes a fresh run | 3 |
+| `GET /api/users/{user_id}/recommendations` | `genre, country, min_rating, year` | `Recommendations`: latest run, or a fresh one if there is none or the user's taste changed since; any filter makes a fresh run | 3 |
 | `POST /api/users/{user_id}/recommendations` | same filters | `Recommendations`: a fresh run | 3 |
 | `POST /api/users/{user_id}/recommendations/{movie_id}/dismiss` | | 204 | 2 (delete) |
 | `GET /api/users/{user_id}/upcoming` | `limit` (20) | `[Movie]` picked by the engine, soonest first; not saved | 4 |
@@ -317,7 +323,8 @@ Shapes:
   the whitelist. `next_offset` is null on the last page.
 - Recommendation filters: `genre` and `year` narrow the candidates; `country` and `min_rating` replace the user's
   saved preference for that run.
-- A run takes milliseconds, so the frontend can `POST` a fresh run whenever it opens the recommendations screen.
+- The frontend can always use `GET`: it stays current after ratings, saves and preference changes (the
+  `taste_changed_at` triggers), and page views alone add no rows. `POST` forces a fresh run.
 
 ## Recommendation engine (`movierec/engine/`)
 
@@ -330,7 +337,8 @@ The team's `engine_prototype.py` (local, not committed) implements this spec; th
 | 5 / 4 stars | +1.0 / +0.5 | Taste vectors |
 | 3 stars | 0 | Ignored |
 | 2 / 1 stars | -0.5 / -1.0 | The dislike vector |
-| Saved, unrated | +0.5 | Taste vectors; a rating replaces it |
+| Liked (onboarding pick), unrated | +1.0 | Taste vectors; a rating replaces it. Two similar picks make a taste |
+| Saved, unrated | +0.5 | Taste vectors; a rating or a like replaces it |
 | Favorite genre from preferences | +1.5 each, as a one-hot vector | Taste vectors, only while the user has fewer than 10 ratings |
 | Dismissed recommendation | none | Excluded from candidates |
 
@@ -358,7 +366,7 @@ for taste k: `s_k = cos(t_k, x) - beta * max(0, cos(d, x)) + lam * q`, with beta
 over voted movies, M = the 80th percentile of vote_count.
 
 **6. Candidates.** Boolean NumPy masks over the cached catalog; the user's exclusions are read fresh from MySQL.
-Not rated, saved or dismissed by the user (dismissals across all their runs); vote_count >= 20; not adult;
+Not rated, liked, saved or dismissed by the user (dismissals across all their runs); vote_count >= 20; not adult;
 has genres; vote_average >= the user's minimum rating if set; origin country among the user's countries if set;
 the request's genre and year filters if given. A taste only claims movies with `cos(t_k, x) >= 0.2`.
 
@@ -403,6 +411,7 @@ MySQL fetch is the slow step, not the scoring.
 | `lam` (quality weight) | 0.15 |
 | `M` (votes for full credibility) | 80th percentile of vote_count |
 | `min_votes` | 20 |
+| `liked_weight` | 1.0 |
 | `saved_weight` | 0.5 |
 | `pref_weight` / `pref_until_ratings` | 1.5 / 10 |
 

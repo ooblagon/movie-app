@@ -185,23 +185,43 @@ def test_non_integer_user_id_is_422(client, new_user):
 
 def test_new_user_has_empty_preferences(client, new_user):
     assert client.get(f"/api/users/{new_user()}/preferences").json() == \
-        {"genre_ids": [], "country_codes": [], "min_rating": None}
+        {"genre_ids": [], "country_codes": [], "movie_ids": [], "min_rating": None}
 
 
 def test_preferences_round_trip_dedupe_and_clear(client, new_user):
     uid = new_user()
     body = {"genre_ids": [878, 27, 27], "country_codes": ["US", "JP"], "min_rating": 6.5}
-    want = {"genre_ids": [27, 878], "country_codes": ["JP", "US"], "min_rating": 6.5}
+    want = {"genre_ids": [27, 878], "country_codes": ["JP", "US"], "movie_ids": [], "min_rating": 6.5}
     assert client.put(f"/api/users/{uid}/preferences", json=body).json() == want
     assert client.get(f"/api/users/{uid}/preferences").json() == want
-    cleared = {"genre_ids": [], "country_codes": [], "min_rating": None}
+    cleared = {"genre_ids": [], "country_codes": [], "movie_ids": [], "min_rating": None}
     assert client.put(f"/api/users/{uid}/preferences", json=cleared).json() == cleared
 
 
-@pytest.mark.parametrize("bad", [{"genre_ids": [999999]}, {"country_codes": ["ZZ"]}])
+def test_onboarding_picks_round_trip_and_drive_recommendations(client, new_user, only_genre):
+    uid = new_user()
+    picks = only_genre("Horror", ["Romance"])[:3]
+    body = {"genre_ids": [27], "movie_ids": picks + picks[:1]}
+    assert client.put(f"/api/users/{uid}/preferences", json=body).json()["movie_ids"] == sorted(picks)
+    tastes = client.post(f"/api/users/{uid}/recommendations").json()["tastes"]
+    movies = [m for t in tastes for m in t["movies"]]
+    assert not set(picks) & {m["movie_id"] for m in movies}
+    assert all("Horror" in m["genres"] for m in movies)
+    assert any(set(t["because"]) for t in tastes)  # the picks are what the row says it's based on
+
+
+def test_onboarding_pick_must_be_released_and_exist(client, new_user, unreleased):
+    uid = new_user()
+    r = client.put(f"/api/users/{uid}/preferences", json={"movie_ids": [unreleased[0]]})
+    assert r.status_code == 400 and r.json() == {"detail": "Pick movies that are already out"}
+    assert client.put(f"/api/users/{uid}/preferences", json={"movie_ids": [0]}).status_code == 404
+    assert client.put(f"/api/users/{uid}/preferences", json={"movie_ids": list(range(51))}).status_code == 422
+
+
+@pytest.mark.parametrize("bad", [{"genre_ids": [999999]}, {"country_codes": ["ZZ"]}, {"movie_ids": [0]}])
 def test_unknown_preference_ids_are_404_and_change_nothing(client, new_user, bad):
     uid = new_user()
-    before = {"genre_ids": [27], "country_codes": ["US"], "min_rating": 7.0}
+    before = {"genre_ids": [27], "country_codes": ["US"], "movie_ids": [], "min_rating": 7.0}
     client.put(f"/api/users/{uid}/preferences", json=before)
     assert client.put(f"/api/users/{uid}/preferences", json=bad).status_code == 404
     assert client.get(f"/api/users/{uid}/preferences").json() == before  # the transaction rolled back
@@ -485,6 +505,39 @@ def test_get_reuses_latest_run_and_filters_make_a_new_one(client, new_user, sql)
     assert client.get(f"/api/users/{uid}/recommendations").json()["run_id"] == filtered["run_id"]
     rows = sql("SELECT COUNT(*) AS n FROM recommendation WHERE run_id = %s", (first["run_id"],))[0]["n"]
     assert rows == len(recommended(first))
+
+
+TASTE_CHANGES = {
+    "rate": lambda c, uid, m: c.put(f"/api/users/{uid}/ratings/{m[2]}", json={"rating": 4}),
+    "re-rate": lambda c, uid, m: c.put(f"/api/users/{uid}/ratings/{m[0]}", json={"rating": 1}),
+    "unrate": lambda c, uid, m: c.delete(f"/api/users/{uid}/ratings/{m[0]}"),
+    "save": lambda c, uid, m: c.post(f"/api/users/{uid}/saved", json={"movie_id": m[2]}),
+    "unsave": lambda c, uid, m: c.delete(f"/api/users/{uid}/saved/{m[1]}"),
+    "genres": lambda c, uid, m: c.put(f"/api/users/{uid}/preferences", json={"genre_ids": [35]}),
+    "min_rating": lambda c, uid, m: c.put(f"/api/users/{uid}/preferences", json={"min_rating": 7}),
+    "pick": lambda c, uid, m: c.put(f"/api/users/{uid}/preferences", json={"movie_ids": [m[2]]}),
+}
+
+
+@pytest.mark.parametrize("change", TASTE_CHANGES)
+def test_get_makes_a_fresh_run_after_a_taste_change(client, new_user, released, change):
+    uid = new_user()
+    client.put(f"/api/users/{uid}/ratings/{released[0]}", json={"rating": 5})
+    client.post(f"/api/users/{uid}/saved", json={"movie_id": released[1]})
+    before = client.get(f"/api/users/{uid}/recommendations").json()["run_id"]
+    assert client.get(f"/api/users/{uid}/recommendations").json()["run_id"] == before
+    assert TASTE_CHANGES[change](client, uid, released).status_code < 300
+    after = client.get(f"/api/users/{uid}/recommendations").json()["run_id"]
+    assert after != before
+    assert client.get(f"/api/users/{uid}/recommendations").json()["run_id"] == after  # and then it's reused
+
+
+def test_dismissing_or_a_rejected_write_keeps_the_run(client, new_user, unreleased):
+    uid = new_user()
+    run = client.get(f"/api/users/{uid}/recommendations").json()
+    client.post(f"/api/users/{uid}/recommendations/{recommended(run)[0]}/dismiss")
+    assert client.put(f"/api/users/{uid}/ratings/{unreleased[0]}", json={"rating": 5}).status_code == 400
+    assert client.get(f"/api/users/{uid}/recommendations").json()["run_id"] == run["run_id"]
 
 
 def test_dismiss_hides_from_latest_run(client, new_user):

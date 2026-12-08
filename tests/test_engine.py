@@ -93,6 +93,20 @@ def test_rated_saved_dismissed_never_recommended_and_no_duplicates():
     assert len(result) == len(set(result))
 
 
+def test_liked_movies_make_tastes_without_stars():
+    # Two horror picks and two romance picks: each pair weighs 2.0 (>= min_taste_weight), so two tastes
+    result = recommend(CAT, UserInput(liked={1, 2, 41, 42}))
+    assert {t["label"] for t in result["tastes"]} == {"Horror", "Romance"}
+    assert not {1, 2, 41, 42} & set(picks(result))  # picks are never recommended back
+    assert all(set(t["because"]) <= {1, 2, 41, 42} for t in result["tastes"])
+
+
+def test_a_rating_overrides_a_like():
+    # Liked, then rated 1 star: the dislike wins, so the user has no horror taste left
+    result = recommend(CAT, UserInput(liked={1, 2}, ratings={1: 1, 2: 1}, saved=set(range(41, 45))))
+    assert [t["label"] for t in result["tastes"]] == ["Romance"]
+
+
 def test_deterministic():
     user = UserInput(ratings=HORROR_FANS | ROMANCE_FANS | {100: 1}, saved={200}, favorite_genres=[WAR])
     assert recommend(CAT, user) == recommend(CAT, user)

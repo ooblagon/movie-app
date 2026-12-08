@@ -6,6 +6,7 @@ DROP TABLE IF EXISTS saved;
 DROP TABLE IF EXISTS user_session;
 DROP TABLE IF EXISTS rating;
 DROP TABLE IF EXISTS user_country_pref;
+DROP TABLE IF EXISTS user_movie_pref;
 DROP TABLE IF EXISTS user_genre_pref;
 DROP TABLE IF EXISTS movie_country;
 DROP TABLE IF EXISTS movie_genre;
@@ -20,6 +21,7 @@ CREATE TABLE users (
     username    VARCHAR(30) NOT NULL UNIQUE,
     password_hash  VARCHAR(255) NOT NULL,  -- argon2id string: algorithm, settings, salt and hash
     min_rating  DECIMAL(3,1) CHECK (min_rating BETWEEN 0 AND 10),
+    taste_changed_at  DATETIME(6),  -- set by the triggers in 02_views_procs.sql, NULL = never changed
     created_at  DATETIME DEFAULT now()
 );
 
@@ -101,6 +103,15 @@ CREATE TABLE user_country_pref (
     FOREIGN KEY (code) REFERENCES country (code) ON DELETE CASCADE
 );
 
+-- Movies the user picked as ones they like (onboarding): liked, but not rated
+CREATE TABLE user_movie_pref (
+    user_id   INT,
+    movie_id  INT,
+    PRIMARY KEY (user_id, movie_id),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    FOREIGN KEY (movie_id) REFERENCES movie (movie_id) ON DELETE CASCADE
+);
+
 CREATE TABLE rating (
     user_id     INT,
     movie_id    INT,
@@ -125,7 +136,7 @@ CREATE TABLE saved (
 CREATE TABLE recommendation_run (
     run_id      INT PRIMARY KEY AUTO_INCREMENT,
     user_id     INT NOT NULL,
-    created_at  DATETIME DEFAULT now(),
+    created_at  DATETIME(6) DEFAULT now(6),  -- microseconds, to compare with users.taste_changed_at
     params      TEXT,
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
 );

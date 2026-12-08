@@ -39,6 +39,7 @@ class Country(BaseModel):
 class Preferences(BaseModel):
     genre_ids: list[int] = []
     country_codes: list[str] = []
+    movie_ids: list[int] = Field([], max_length=50)  # movies picked as liked, e.g. during onboarding
     min_rating: float | None = Field(None, ge=0, le=10)
 
 
