@@ -4,8 +4,14 @@
 
 export type TrackEvent =
   | "onboarding_started"
+  | "onboarding_step_viewed" // { step: "services" | "genres" | "movies", number, of }
+  | "onboarding_back" // { from: step }
+  | "onboarding_service_toggled" // { provider_id, on }
+  | "onboarding_no_services" // "None of these / I'll pick later", { on }
   | "onboarding_genre_toggled"
+  | "onboarding_genres_short" // Continue pressed with fewer than 3 genres, { picked }
   | "onboarding_movie_loved"
+  | "onboarding_show_more" // { shown }
   | "onboarding_finished"
   | "onboarding_skipped"
   // Signed-in home, one pick at a time (components/TonightPick.tsx)

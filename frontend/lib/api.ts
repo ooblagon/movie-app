@@ -1,4 +1,4 @@
-import type { Genre, LoggedIn, Movie, Preferences, RatedMovie, Recommendations, User } from "./types";
+import type { Genre, LoggedIn, Movie, Preferences, Provider, RatedMovie, Recommendations, User } from "./types";
 
 // Every backend call goes through this file: the Python API (the backend's CLAUDE.md, "API contract").
 // Start it with `python -m movierec` in the repo root; set NEXT_PUBLIC_API_URL if it isn't on localhost:8000.
@@ -77,13 +77,24 @@ export function getGenres(): Promise<Genre[]> {
   return genres;
 }
 
-export const getTrending = (limit = 20) => call<Movie[]>("GET", `/movies/trending?limit=${limit}`);
+// Streaming services, most movies first. Cached like the genres; an empty list means no provider data yet.
+let providers: Promise<Provider[]> | null = null;
+export function getProviders(): Promise<Provider[]> {
+  providers ??= call<Provider[]>("GET", "/providers").catch((e) => {
+    providers = null;
+    throw e;
+  });
+  return providers;
+}
+
+// Released movies, most popular first; with a genre name, only that genre.
+export const getTrending = (limit = 20, genre?: string) =>
+  call<Movie[]>("GET", `/movies/trending?limit=${limit}${genre ? `&genre=${encodeURIComponent(genre)}` : ""}`);
 
 export const getUpcoming = (limit = 20) => call<Movie[]>("GET", `/movies/upcoming?limit=${limit}`);
 
-// Onboarding poster wall: the most popular released movies, the same for everyone. Popular titles are the
-// ones people have seen (Rashid et al., docs/research/cold-start-onboarding.md §2).
-export const getOnboardingMovies = (limit = 20) => getTrending(limit);
+// Onboarding's genre cards and poster wall use getTrending: popular titles are the ones people have seen
+// (Rashid et al., docs/research/cold-start-onboarding.md §2).
 
 export async function getMovie(id: number): Promise<Movie | null> {
   try {
@@ -134,7 +145,7 @@ export const putRating = (userId: number, movieId: number, rating: number, revie
 export const deleteRating = (userId: number, movieId: number) =>
   call<void>("DELETE", `${me(userId)}/ratings/${movieId}`);
 
-// Favorite genres, countries, minimum rating and the movies loved during onboarding (movie_ids).
+// Favorite genres, countries, streaming services, minimum rating and the movies loved during onboarding (movie_ids).
 // PUT replaces all of them in one transaction.
 export const getPreferences = (userId: number) => call<Preferences>("GET", `${me(userId)}/preferences`);
 export const putPreferences = (userId: number, prefs: Preferences) =>

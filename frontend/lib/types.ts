@@ -35,11 +35,16 @@ export type LoggedIn = User & { token: string };
 
 export type Genre = { genre_id: number; name: string };
 
+// GET /api/providers: US subscription streaming services that carry at least one movie, most movies first.
+// Empty until the team imports the provider data (the backend's scripts/import_providers.py).
+export type Provider = { provider_id: number; name: string; logo_path: string | null; movie_count: number };
+
 // GET/PUT /api/users/:id/preferences. movie_ids = the movies loved during onboarding.
 export type Preferences = {
   genre_ids: number[];
   country_codes: string[];
   movie_ids: number[];
+  provider_ids: number[]; // the streaming services the user has (recommendations stick to them)
   min_rating: number | null;
 };
 

@@ -11,7 +11,7 @@ const BASE = "https://image.tmdb.org/t/p/";
 
 export type PosterSize = "w185" | "w342" | "w500" | "w780";
 export type BackdropSize = "w300" | "w780" | "w1280" | "original"; // original: full size, for big screens
-export type LogoSize = "w300" | "w500";
+export type LogoSize = "w92" | "w154" | "w300" | "w500"; // w92/w154: streaming-service logos (square)
 
 export function tmdbImage(path: string | null, size: PosterSize | BackdropSize | LogoSize): string | null {
   return path ? `${BASE}${size}${path}` : null;

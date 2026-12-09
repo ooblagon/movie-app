@@ -204,9 +204,9 @@ export const session = {
     const reviews = text ? { ...s.reviews, [movieId]: text } : omit(s.reviews, movieId);
     return quietly(change({ reviews }, (u) => api.putRating(u, movieId, stars, text)));
   },
-  // Onboarding's Finish: favorite genres and the loved movies, in one PUT preferences. Loved movies count as
-  // liked (no stars) and are marked watched by the backend.
-  async finishOnboarding(genres: string[], loved: number[]) {
+  // Onboarding's Finish: streaming services, favorite genres and the loved movies, in one PUT preferences.
+  // Loved movies count as liked (no stars) and are marked watched by the backend.
+  async finishOnboarding(genres: string[], loved: number[], providerIds: number[]) {
     const user = load().user;
     if (!user) return;
     const all = await api.getGenres();
@@ -215,6 +215,7 @@ export const session = {
       ...prefs,
       genre_ids: all.filter((g) => genres.includes(g.name)).map((g) => g.genre_id),
       movie_ids: loved,
+      provider_ids: providerIds,
     });
     set({ needsOnboarding: false });
     await sync();
