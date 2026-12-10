@@ -7,6 +7,7 @@ import { useSession } from "@/lib/session";
 import type { Movie, Provider } from "@/lib/types";
 
 // Where a movie streams (US, subscription): the service logos, the user's own services first and ringed.
+// Only on the movie page ("More info"); cards, hover cards and the Tonight pick leave it out.
 // The movie only carries names (Movie.providers); logos come from GET /api/providers, fetched once and shared.
 // Renders nothing for a movie on no service we track (and for upcoming movies, which have none yet).
 
