@@ -701,7 +701,9 @@ def test_movies_list_their_services(client, streaming):
     both = set(streaming[STREAM_A]) & set(streaming[STREAM_B])
     assert not both
     assert "zz Stream A" in client.get(f"/api/movies/{streaming[STREAM_A][0]}").json()["providers"]
-    assert client.get(f"/api/movies/{streaming[STREAM_B][0]}").json()["providers"] == ["zz Stream B"]
+    # Real services may be listed too (the snapshot has US provider data); only the test ones are known here.
+    b = client.get(f"/api/movies/{streaming[STREAM_B][0]}").json()["providers"]
+    assert "zz Stream B" in b and "zz Stream A" not in b
 
 
 def test_recommendations_stick_to_my_services_unless_any_service(client, new_user, streaming):
