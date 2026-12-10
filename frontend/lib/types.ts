@@ -17,6 +17,7 @@ export type Movie = {
   overview: string | null; // plot summary
   avg_rating: number | null; // our users' 1–5 average
   rating_count: number;
+  providers: string[]; // US subscription streaming services that carry it (names, as in GET /api/providers)
   vote_average?: number; // TMDb's 0-10 average
   vote_count?: number;
   // With a login token, the signed-in user's own state (null/false without one):

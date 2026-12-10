@@ -12,6 +12,7 @@ import { ClipPreview, useLingering } from "./ClipPreview";
 import { Backdrop, BannerTitle, Fold, SLIDE_HEIGHT, useBannerClip } from "./FeaturedCarousel";
 import { HOVER_CLIP_EVENT } from "./HoverCard";
 import { Poster } from "./Poster";
+import { ServiceBadges } from "./ServiceBadges";
 import { Thumbnail } from "./Thumbnail";
 
 const TOAST_MS = 5000;
@@ -448,6 +449,7 @@ function PickBillboard({ pick, label, children }: { pick: Pick; label: string; c
         </div>
         <Fold hidden={quiet}>
           <p className="mt-3 text-sm text-foreground/80 sm:text-base lg:text-lg">{meta.filter(Boolean).join(" · ")}</p>
+          <ServiceBadges movie={movie} max={6} className="mt-3" />
           {movie.overview && (
             <p className="mt-3 line-clamp-2 max-w-2xl text-foreground/90 sm:text-lg lg:line-clamp-3 lg:leading-relaxed">{movie.overview}</p>
           )}

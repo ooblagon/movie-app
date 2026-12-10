@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Star } from "lucide-react";
 import { MovieRow } from "@/components/MovieRow";
 import { Poster } from "@/components/Poster";
+import { ServiceBadges } from "@/components/ServiceBadges";
 import { getMovie, getSimilar } from "@/lib/api";
 import { formatDate, formatRuntime, releaseYear } from "@/lib/format";
 import { MovieActions } from "./MovieActions";
@@ -67,6 +68,20 @@ async function MovieDetails({ params }: Pick<PageProps<"/movies/[id]">, "params"
               </>
             )}
           </div>
+
+          {!upcoming && (
+            <section aria-labelledby="streaming" className="mt-5">
+              <h2 id="streaming" className="text-sm text-muted">
+                Streaming on
+              </h2>
+              {movie.providers.length ? (
+                <ServiceBadges movie={movie} size="md" names className="mt-2" />
+              ) : (
+                <p className="mt-1 text-sm">Not on a US streaming service we track</p>
+              )}
+              <p className="mt-2 text-xs text-muted">Streaming data by JustWatch</p>
+            </section>
+          )}
 
           {movie.overview && <p className="mt-5 max-w-2xl leading-relaxed text-foreground/85">{movie.overview}</p>}
 

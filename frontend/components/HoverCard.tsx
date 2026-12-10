@@ -6,6 +6,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatDate, formatRuntime, releaseYear } from "@/lib/format";
 import { canPlaySound, hoverCards, previewSound, usePreviewSound } from "@/lib/preview-sound";
+import { ServiceBadges } from "./ServiceBadges";
 import { useMovieActions } from "@/lib/use-movie-actions";
 import type { Movie } from "@/lib/types";
 import { ClipPreview } from "./ClipPreview";
@@ -279,6 +280,8 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
             />
           )}
         </p>
+
+        <ServiceBadges movie={movie} max={5} />
 
 {watched && released ? (
           <div className="-my-1 flex items-center gap-2 motion-safe:animate-pop-in">

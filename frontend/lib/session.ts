@@ -25,6 +25,7 @@ export type Session = {
   reviews: Record<number, string>;
   favoriteGenres: string[]; // preferences.genre_ids on the backend (names here)
   loved: number[]; // preferences.movie_ids: picked during onboarding, liked without a rating
+  services: string[]; // preferences.provider_ids: the streaming services the user has (names here)
   dismissed: number[]; // "Not tonight" this visit (the backend keeps them all and the engine skips them)
   needsOnboarding: boolean; // true from sign-up until onboarding is finished or skipped
   version: number; // goes up after every change the API accepted, so pages know to fetch again
@@ -39,6 +40,7 @@ const LISTS = {
   reviews: {},
   favoriteGenres: [],
   loved: [],
+  services: [],
   dismissed: [],
 } satisfies Partial<Session>;
 const BLANK = { user: null, token: null, needsOnboarding: false, version: 0, error: null, ...LISTS };
@@ -79,15 +81,17 @@ async function sync() {
   const user = load().user;
   if (!user) return;
   try {
-    const [watchlist, watched, ratings, prefs, genres] = await Promise.all([
+    const [watchlist, watched, ratings, prefs, genres, providers] = await Promise.all([
       api.getWatchlist(user.user_id),
       api.getWatched(user.user_id),
       api.getRatings(user.user_id),
       api.getPreferences(user.user_id),
       api.getGenres(),
+      api.getProviders(),
     ]);
     if (load().user?.user_id !== user.user_id) return; // signed out meanwhile
     const name = new Map(genres.map((g) => [g.genre_id, g.name]));
+    const service = new Map(providers.map((p) => [p.provider_id, p.name]));
     set({
       watchlist: watchlist.map((m) => m.movie_id).reverse(),
       watched: watched.map((m) => m.movie_id).reverse(),
@@ -95,6 +99,7 @@ async function sync() {
       reviews: Object.fromEntries(ratings.flatMap((r) => (r.review ? [[r.movie_id, r.review]] : []))),
       favoriteGenres: prefs.genre_ids.flatMap((id) => name.get(id) ?? []),
       loved: prefs.movie_ids,
+      services: prefs.provider_ids.flatMap((id) => service.get(id) ?? []),
       version: load().version + 1,
     });
   } catch {
