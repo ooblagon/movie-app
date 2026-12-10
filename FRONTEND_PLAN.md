@@ -66,7 +66,7 @@ There is no guest mode. Every page needs a signed-in user; signed-out visitors l
 | `/search` | Search | → /login | R |
 | `/my-movies` | My movies: **Watchlist \| Watched** tabs (`?tab=watched`) | → /login | R/C/D saved, R/C/D watched, R/U/D rating |
 | `/signup`, `/login` | Account (no navbar); `/login` lists the demo users | Yes (signed in → `next` or Home) | C user, R users |
-| `/onboarding` | Pick genres + tap movies you love (one screen, once, right after sign-up; no navbar) | → /login | C preferences, C ratings |
+| `/onboarding` | Three steps, once, right after sign-up (no navbar): streaming services → genre cards → movies you love | → /login | U preferences |
 | `/preferences` | Genres, countries, min rating, account | → /login | U preferences, D user |
 
 `/saved` and `/ratings` redirect to the two My movies tabs. "→ /login" keeps the page in `?next=`, so logging in comes back to it (§2).
@@ -104,7 +104,7 @@ There is no guest mode. Every page needs a signed-in user; signed-out visitors l
 | **StarRating** | 5 star icons | Hover previews, click sets. `sm` in onboarding, `md` on details and lists. |
 | **RatingBadge** | Icon + number | Read-only. Variants: `IMDb 8.5`, `★ 4.3 (128)`. |
 | **SaveButton** | Bookmark icon (outline / filled) | Icon-only on cards; icon + "Save"/"Saved" on details. |
-| **GenreChip** | Pill, toggles on/off | Used in onboarding, preferences, filters. |
+| **GenreChip** | Pill, toggles on/off | Used in preferences and filters (onboarding uses image cards, §6). |
 | **FilterBar** | Genre · Country · Min rating · Year dropdowns · "Clear" (only when a filter is set) | On `/recommendations` only. |
 | **Toast** | One line + optional Undo, bottom center, 5 s | "Removed from saved · Undo" |
 | **EmptyState** | Icon · one line · one button | |
@@ -174,16 +174,15 @@ On desktop, resting on any card opens its HoverCard (clip, save, facts, genres; 
 - After a sign-up: onboarding. After a log in: `?next=`, else Home. The form doesn't navigate itself; AuthGate moves you once the session changes.
 
 ### Onboarding `/onboarding`
-Shown once, right after **Create account**, never on log-in. AuthGate sends a new account here from any page (keeping `?next=`) and signed-out visitors to `/login`; signed-in users who already finished go straight on. Research: `docs/research/cold-start-onboarding.md`.
-- One screen. Heading "What do you like to watch?"
-- **Genres**: "Pick 3 or more genres", GenreChip grid. Saved as favorite genres (PUT preferences).
-- **"Tap movies you love"**: a poster wall, 10 at a time + **Show more**. Order: released movies by popularity within the picked genres, skipping the very top on the real catalog, with a wildcard from another genre every 5th slot (Rashid et al.: popularity finishes fastest; entropy alone and random lists fail).
-- Tapping a poster = loved (heart, rose ring); it's saved as a **5-star rating** (the engine's strongest signal) and shows as 5★ in My movies, editable later. Loving one slides 2 similar movies in right after it.
-- **Haven't seen it** (eye-off, top-right of each poster) swaps it out for the next one.
-- Sticky bar: progress dots toward **5** (soft goal) · **Skip for now** (always there, saves nothing) · **Finish** (enabled once anything is picked).
-- Finish / Skip → back to where they were headed (`?next=`, e.g. the page they opened before logging in), else Home.
+Shown once, right after **Create account**, never on log-in. AuthGate sends a new account here from any page (keeping `?next=`) and signed-out visitors to `/login`; signed-in users who already finished go straight on. Research: `docs/research/cold-start-onboarding.md`. Mockups: the "Onboarding v2: services → genres → movies" row on the Design canvas.
+- Three steps on one page (`app/onboarding/OnboardingFlow.tsx`, screens in `OnboardingSteps.tsx`): a "Step N of 3" bar at the top, **Back** in the sticky bar, and focus moves to each step's heading. Back keeps every pick. Nothing is saved until **Finish**.
+- **1. "Which streaming services do you have?"** Tiles with TMDb logos (`w92`) and names from `GET /api/providers`, most movies first; 15 shown, then "Show all N services". Tiles toggle (white ring + check, `aria-pressed`). **None of these / I'll pick later** clears the picks. "Streaming data by JustWatch" under the grid (TMDb's terms). Optional: Continue never blocks. While the backend has no provider data (`GET /api/providers` is empty or fails), this step is skipped and the bar reads "Step 1 of 2".
+- **2. "What do you like to watch?"** All 18 genres as 4:3 image cards: the backdrop of the genre's most popular movie (no movie on two cards) under a dark scrim, and the name in a font that fits the genre (`app/onboarding/genre-fonts.ts`: 15 `next/font/google` families, one weight each, `preload: false` so only this page loads them). Backdrops come from one `GET /api/movies/trending?limit=50` (movies carry their genre names), plus `?genre=` calls only for the genres it misses. Selected: white ring + check, `aria-pressed`. "Pick 3 or more": Continue stays enabled and, with fewer, says "Pick N more genres to continue."
+- **3. "Tap movies you love"**: a poster wall from the picked genres (`GET /api/movies/trending?genre=` once per genre, taken in turn, topped up with popular overall), 20 at first + **Show more** (15 more). Tapping = loved (heart, rose ring). Progress dots toward **5** (soft goal). If the genres changed after going Back, the wall reloads; loved movies are kept.
+- **Finish** = one `PUT /api/users/:id/preferences` with `provider_ids`, `genre_ids` (favorite genres) and `movie_ids` (loved: the engine counts each like a 5-star rating until it's rated; the backend marks them watched), then back to `?next=`, else Home (One pick).
+- **Skip for now** (sticky bar on computers, next to the step bar on phones) skips all of onboarding and saves nothing.
 - Countries and min rating stay in Preferences, to keep sign-up short.
-- Tracked: started, genre toggled, loved, not seen, show more, finished/skipped (with counts and seconds) (`lib/track.ts`, console only for now).
+- Tracked (`lib/track.ts`, console only for now): started, step viewed, back, service toggled, no services, genre toggled, too few genres, loved, show more, finished/skipped (with counts, seconds and the step).
 
 ### Preferences `/preferences`
 - **Genres**: GenreChip grid
@@ -235,12 +234,13 @@ JSON over HTTP. Field names match the ER diagram.
 | GET | `/api/users` | All users `[{user_id, username}]`: the demo-user buttons on `/login` | — |
 | DELETE | `/api/users/:id` | Delete account | ✓ |
 | GET | `/api/genres` | All genres | — |
-| GET | `/api/movies/trending?genre=&limit=` | Trending movies (`/browse`, onboarding's poster wall) | — |
+| GET | `/api/providers` | Streaming services `[{provider_id, name, logo_path, movie_count}]`, most movies first (onboarding step 1); empty until the team imports provider data | — |
+| GET | `/api/movies/trending?genre=&limit=` | Trending movies (`/browse`, onboarding's genre cards and poster wall) | — |
 | GET | `/api/movies/upcoming?genres=` | Upcoming releases | — |
 | GET | `/api/movies/search?q=` | Search by title | — |
 | GET | `/api/movies/:id` | Details (+ `avg_rating`, `rating_count`) | — |
 | GET | `/api/movies/:id/similar` | "More like this" | — |
-| GET / PUT | `/api/users/:id/preferences` | Read / update genres, countries, min rating | ✓ |
+| GET / PUT | `/api/users/:id/preferences` | Read / update genres, countries, streaming services (`provider_ids`), loved movies (`movie_ids`), min rating | ✓ |
 | GET | `/api/users/:id/recommendations?genre=&country=&min_rating=&year=` | Recommendations | ✓ |
 | GET / POST | `/api/users/:id/saved` | List saved / save `{movie_id}` | ✓ |
 | DELETE | `/api/users/:id/saved/:movie_id` | Remove saved movie | ✓ |

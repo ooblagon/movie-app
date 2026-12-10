@@ -7,6 +7,16 @@ class ServiceError(Exception):
     status = 400
 
 
+class Unauthorized(ServiceError):
+    """No valid login: a wrong password, or a missing, unknown or expired token."""
+    status = 401
+
+
+class Forbidden(ServiceError):
+    """Logged in, but asking for another user's data."""
+    status = 403
+
+
 class NotFound(ServiceError):
     """A user, movie, genre or country doesn't exist."""
     status = 404

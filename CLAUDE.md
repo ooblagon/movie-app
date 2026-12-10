@@ -7,8 +7,10 @@ their own pull requests; their design notes and screens are in `FRONTEND_PLAN.md
 
 Every feature traces back to a use case from the approved proposal:
 
-1. Fill out preferences (favorite genres, countries, minimum rating)
-2. Save and delete recommendations for future reference (save = add to the saved list, delete = dismiss)
+1. Fill out preferences (favorite genres, countries, minimum rating, the streaming services you have, and movies you
+   loved, picked during onboarding)
+2. Save and delete recommendations for future reference (save = add to the saved list, the frontend's
+   "watchlist"; delete = dismiss, which can be undone). Movies can also be marked watched.
 3. Filter movies based on preferences (browse filters and personalized recommendations)
 4. Get information on when new suggested movies are released (upcoming list)
 
@@ -30,17 +32,20 @@ Every feature traces back to a use case from the approved proposal:
   internet access for `pip`, plus whatever the frontend needs. Nothing may require an API key, a Rust toolchain or
   manual SQL to run.
 - All SQL is hand-written and parameterized. No ORM, no query builder (see SQL rules).
-- **No authentication.** Users sign up and log in with a username only (a "pseudo login"). There are no
-  passwords, emails, hashes, sessions or tokens anywhere; don't add any (confirmed with the frontend teammate).
+- **Real logins (decided 2026-12-07, replacing the earlier username-only "pseudo login"), to support
+  onboarding.** Passwords are hashed with argon2id (`movierec/auth.py`, `argon2-cffi`); only the hash is stored.
+  Logins are random bearer tokens whose SHA-256 is stored in `user_session`. Never store, log or return a password
+  or a raw token server-side. See "Users".
 - The database is filled from a TMDb snapshot plus **fake users and reviews** (see Seed data).
 
 ## Architecture
 
 ```
 frontend/  Next.js app in the browser (teammate's), npm run dev on port 3000
-    |  HTTP + JSON to http://localhost:8000/api/...; every call goes through frontend/lib/api.ts
+    |  HTTP + JSON to http://localhost:8000/api/...; every call goes through frontend/lib/api.ts,
+    |  which sends the login token as `Authorization: Bearer <token>`
     v
-movierec/api       FastAPI: routing, validation, JSON shapes only
+movierec/api       FastAPI: routing, validation, JSON shapes only; api/deps.py checks the token
     |
 movierec/services  every SQL statement lives here (plus the team's views/procedures in db/)
     |  PyMySQL, one connection per request
@@ -57,7 +62,13 @@ client.
 **MySQL is required.** Every service runs SQL. Without `config.ini`, endpoints that need the database return 503
 "Database not set up" and `/api/health` reports `"db": false`. Every movie list goes through one query,
 `services/cards.py` (`CARD_SELECT`): it joins genre and country names, the community rating and the user's own
-rating and saved row, and callers append their JOINs, WHERE, ORDER BY and LIMIT.
+rating, saved and watched rows and `is_released`, and callers append their JOINs, WHERE, ORDER BY and LIMIT.
+
+**Who is logged in.** `api/deps.py` turns the bearer token into the user: `MaybeMe` (guest or user, for movie
+endpoints), `Me` (must be logged in) and `UserId` (the `{user_id}` in the path must be the logged-in user, else
+403). Every `/api/users/{user_id}/...` endpoint takes `UserId`. Services raise `Unauthorized` (401), `Forbidden`
+(403), `NotFound` (404) or `Conflict` (409) from `services/__init__.py`; one `ServiceError` handler in
+`api/main.py` turns them into `{"detail": ...}`.
 
 ## Repo layout
 
@@ -68,14 +79,16 @@ movie-recommender/
 │   ├── __main__.py            # python -m movierec: runs uvicorn with host/port from config.ini
 │   ├── config.py              # reads config.ini
 │   ├── db.py                  # connect() and the get_db() FastAPI dependency
-│   ├── api/                   # main.py (app, CORS, lifespan, MySQL error handler) + routers
-│   ├── services/              # users, catalog, prefs, ratings, saved, recs + cards (the Movie query): all SQL
+│   ├── auth.py                # argon2id password hashing, login tokens and their SHA-256 hashes
+│   ├── api/                   # main.py (app, CORS, error handlers), deps.py (who is logged in), routers
+│   ├── services/              # users, catalog, prefs, providers, ratings, saved, watched, recs, cards: all SQL
 │   └── engine/                # recommendation engine (NumPy)
 ├── frontend/                  # Next.js app, the frontend teammate's. DO NOT EDIT
 ├── FRONTEND_PLAN.md           # the frontend teammate's plan (screens, API wishes, image rules). DO NOT EDIT
 ├── db/                        # team-owned SQL: 01_schema.sql, 02_views_procs.sql
 ├── data/                      # TMDb snapshot (*.csv.gz + SNAPSHOT.md), loaded by setup
-├── scripts/                   # setup_db.py, seed_fake_users.py, import_tmdb.py, export_snapshot.py, make_zip.py
+├── scripts/                   # setup_db.py, seed_fake_users.py, import_tmdb.py, import_providers.py,
+│                              # export_snapshot.py, make_zip.py
 ├── tests/
 ├── engine-rs/                 # optional Rust accelerator, source only
 ├── config.example.ini
@@ -88,22 +101,24 @@ engine in `movierec/engine/` was checked against it and gives identical picks.
 
 ## Commands
 
-The scripts are planned; create them as specified in this file.
+`export_snapshot.py` and `make_zip.py` are still planned; create them as specified in this file.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt   # fastapi[standard], PyMySQL[rsa], numpy, requests, python-dotenv, pytest
+pip install -r requirements.txt   # fastapi[standard], PyMySQL[rsa], argon2-cffi, numpy, requests, python-dotenv, pytest
 python scripts/setup_db.py        # build MySQL from db/ + data/, seed fake users, write config.ini
 python -m movierec                # API on port 8000; interactive docs at http://localhost:8000/docs
 pytest                            # runs against the movie_rec_test database
 python scripts/seed_fake_users.py --reset   # regenerate the fake users and reviews
 python scripts/import_tmdb.py     # team only; needs TMDB_TOKEN in .env
+python scripts/import_providers.py # team only; streaming services for the snapshot's movies
 python scripts/export_snapshot.py # team only; writes data/*.csv.gz
 python scripts/make_zip.py        # build the submission zip
 cd frontend && npm install && npm run dev   # the frontend, http://localhost:3000
 ```
 
 `PyMySQL[rsa]` pulls in `cryptography`, which MySQL 8's default login method (`caching_sha2_password`) needs.
+`argon2-cffi` hashes the users' passwords.
 
 ## Configuration
 
@@ -117,21 +132,36 @@ cd frontend && npm install && npm run dev   # the frontend, http://localhost:300
 
 Placeholder names; the team's `db/` wins wherever it differs.
 
-- `users(user_id PK, username UNIQUE, min_rating NULL CHECK 0-10, created_at)`: no password or email column;
-  the minimum-rating preference lives here
+- `users(user_id PK, username UNIQUE, password_hash VARCHAR(255) NOT NULL, min_rating NULL CHECK 0-10,
+  taste_changed_at DATETIME(6) NULL, created_at)`: `password_hash` is the argon2id string (settings and salt included); the minimum-rating preference
+  lives here
+- `user_session(token_hash CHAR(64) PK, user_id, created_at, expires_at)`: one row per login, 30 days; the
+  SHA-256 of the token, never the token
 - `movie(movie_id PK = TMDb id, title, original_title, original_language, overview, release_date NULL, runtime_min
   NULL, popularity, vote_average, vote_count, poster_path, backdrop_path, logo_path, video_key, adult)`. Image
   fields are TMDb paths, not URLs. OMDb adds `imdb_id, imdb_rating, age_rating, awards` (NULL unless enriched).
 - `genre(genre_id PK, name)`, `movie_genre(movie_id, genre_id)` with PK on both. Names as the frontend shows them:
   TMDb's "Science Fiction" is stored as "Sci-fi" and "TV Movie" is left out (18 genres).
 - `country(code PK, name)`, `movie_country(movie_id, code)` with PK on both
+- `provider(provider_id PK = TMDb id, name, logo_path)` (streaming services) and `movie_provider(movie_id,
+  provider_id, region)` with PK on all three: subscription streaming only (TMDb's `flatrate`, not rent or buy),
+  'US' rows only for now (`services/providers.py` `REGION`); region is in the key so more can be added later.
+  Filled by `scripts/import_providers.py`; ad tiers ("Netflix Standard with Ads") are stored as the main service
 - `rating(user_id, movie_id, rating CHECK 1-5, review VARCHAR(500) NULL, created_at, updated_at)`, PK
   `(user_id, movie_id)` (the shape `FRONTEND_PLAN.md` proposes)
-- `saved(user_id, movie_id, saved_at)`, PK `(user_id, movie_id)`
-- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`
-- `db/02_views_procs.sql`: `sp_check_released(movie_id)` and the `rating_released_insert` / `_update` triggers
-  that call it, so rating an unreleased movie fails with 1644 (400)
-- `recommendation_run(run_id PK, user_id, created_at, params TEXT)`: `params` is JSON written by the service:
+- `saved(user_id, movie_id, saved_at)`, PK `(user_id, movie_id)`: the frontend's "watchlist"
+- `watched(user_id, movie_id, watched_at)`, PK `(user_id, movie_id)`. Triggers keep it in step: a rating or an
+  onboarding pick marks the movie watched, marking it watched takes it off `saved`, and un-watching deletes the
+  rating. Watching an unreleased movie fails with 1644 (400). `sp_mark_watched(user_id, movie_id)` is idempotent.
+- `user_genre_pref(user_id, genre_id)`, `user_country_pref(user_id, code)`, `user_provider_pref(user_id,
+  provider_id)`, `user_movie_pref(user_id, movie_id)`
+  (movies picked as liked, e.g. during onboarding: liked but unrated)
+- `db/02_views_procs.sql`: `sp_check_released(movie_id, message)`, called by the `rating_released_insert` /
+  `_update` triggers and `movie_pref_released_insert`, so rating or picking an unreleased movie fails with
+  1644 (400). It also has `sp_touch_taste(user_id)` and AFTER INSERT/UPDATE/DELETE triggers on `rating`,
+  `saved` and the four `user_*_pref` tables, plus a BEFORE UPDATE trigger on `users.min_rating`, that stamp
+  `users.taste_changed_at` whenever what the engine sees about a user changes
+- `recommendation_run(run_id PK, user_id, created_at DATETIME(6), params TEXT)`: `params` is JSON written by the service:
   `{"engine": the EngineConfig values and M, "filters": the request's filters, "tastes": [{taste_no, label,
   because (movie ids)}]}`. The schema has no columns for labels, so they live here; titles are looked up on read.
 - `recommendation.rank` runs 1..n across the whole run, in pick order (by taste, then score).
@@ -174,6 +204,8 @@ Placeholder names; the team's `db/` wins wherever it differs.
 | 2003 can't connect | MySQL isn't running | 503 "Database unavailable" |
 | Anything else | A bug | 500; log the details, never return SQL |
 
+- Login errors aren't MySQL errors: a missing, unknown or expired token or a wrong password is 401 (with
+  `WWW-Authenticate: Bearer`), another user's `{user_id}` is 403. Both come from the `ServiceError` handler.
 - **Paging:** `limit` at most 50 (`Query(20, ge=1, le=50)`) plus `offset`; every `ORDER BY` ends with a unique key
   (`ORDER BY popularity DESC, movie_id`) so pages never shuffle.
 
@@ -217,15 +249,20 @@ def run_sql_file(conn, path):
     conn.commit()
 ```
 
-## Users: pseudo login, no passwords
+## Users: passwords and login tokens
 
-- `POST /api/users` with `{"username": "..."}` signs up (201, or 409 if the name is taken); `POST /api/login` with
-  the same body returns `{user_id, username}` (404 if unknown). Usernames are 3-30 characters (letters, digits,
-  underscore) and unique. Extra fields such as a password are ignored.
-- `GET /api/users` lists users so the frontend can offer a user picker; the fake users show up there.
-- `DELETE /api/users/{user_id}` deletes the account and, through the cascades, everything the user owns.
-- The frontend keeps `user_id` and puts it in the path of user-scoped endpoints. An unknown `user_id` returns 404.
-- Any client can act as any user. That is intended for a local class demo; say so in the README.
+- `POST /api/users` with `{username, password}` signs up and comes back logged in: 201 `{user_id, username, token}`,
+  409 if the name is taken. Usernames are 3-30 characters (letters, digits, underscore), unique in any case;
+  passwords 8-128 characters.
+- `POST /api/login` with `{username, password}` returns `{user_id, username, token}`. A wrong password and an
+  unknown username get the same 401 "Invalid username or password", and both take as long (a dummy hash is checked).
+- The client sends `Authorization: Bearer <token>` on every request. `GET /api/me` returns the user behind it (to
+  restore a login on reload); `POST /api/logout` ends that one login. Logins expire after 30 days.
+- `/api/users/{user_id}/...` endpoints need the token of that user: none, unknown or expired gives 401, another
+  user's id gives 403. `DELETE /api/users/{user_id}` deletes the account with everything it owns, logins included.
+- `GET /api/users` lists only the seeded demo accounts (`DEMO_USERNAMES` in `services/users.py`), for the
+  login page's one-click buttons; real accounts are never listed.
+- After a successful login, a hash made with older argon2 settings is re-hashed (`auth.needs_rehash`).
 
 ## Seed data: fake users and reviews
 
@@ -236,8 +273,9 @@ own, it logs in as `movie_app` from `config.ini`; `--database NAME` seeds anothe
 - **Deterministic:** a fixed random seed, so every run produces the same users and reviews (timestamps count back
   from today). Taste pools come from SQL (relational division: movies having every genre of the taste); tastes
   with fewer than 25 recognizable movies aren't handed out, so every user gets 20-60 ratings.
-- **Identifiable:** usernames start with `fake_`. `--reset` deletes those users with their ratings, saved movies
-  and preferences, then recreates them.
+- **Logins:** every fake user's password is `demo-password` (`DEMO_PASSWORD`), hashed once and shared.
+- **Identifiable:** usernames start with `fake_`. `--reset` deletes those users, and through the cascades their
+  ratings, saved and watched movies, preferences, runs and logins, then recreates them.
 - **About 50 users**, each with 1-3 tastes (genre combinations) and 20-60 ratings: mostly 4-5 stars on movies that
   match their tastes, a few 3 stars, and some 1-2 stars on genres they avoid.
 - **Recognizable movies only:** rate movies with `vote_count >= 200` so demo lists look real.
@@ -246,7 +284,9 @@ own, it logs in as `movie_app` from `config.ini`; `--database NAME` seeds anothe
 - **Review text** is optional, short and template-based to match the stars; the engine ignores text.
 - `updated_at` values are spread over the past year.
 - **Named demo users** with obvious tastes: `fake_horror_romance` (two separate tastes), `fake_scifi_fan` (one
-  taste) and `fake_new_user` (favorite genres only, no ratings: the cold start).
+  taste) and `fake_new_user` (favorite genres only, no ratings: the cold start). These three are
+  `DEMO_USERNAMES` in `services/users.py`, the only accounts `GET /api/users` lists (the login page's demo
+  buttons).
 
 ## API contract (shared with the frontend teammate)
 
@@ -256,35 +296,43 @@ summary. FastAPI serves the live schema at `http://localhost:8000/docs` and `/op
 
 - Every path starts with `/api`. JSON with snake_case keys, dates as `YYYY-MM-DD`, timestamps as ISO 8601
   (`2026-12-05T16:51:29`), errors as `{"detail": "..."}`; invalid input gets FastAPI's 422.
-- CORS allows all origins (the frontend runs on port 3000). The API binds to `0.0.0.0`.
-- Every movie endpoint takes an optional `user_id` query parameter. With it, `user_stars` and `is_saved` are filled
-  in; without it they are null and false. An unknown `user_id` anywhere returns 404.
+- CORS allows all origins (the frontend runs on port 3000); logins use a header, not cookies, so no credentials
+  mode is needed. The API binds to `0.0.0.0`.
+- Movie endpoints are open to guests. With a valid `Authorization` header, `user_stars` and `is_saved` are filled
+  in for that user; without one they are null and false. A token that is sent but invalid or expired gets 401.
 - Genre filters take genre **names** (any case), the way the frontend shows them; an unknown name returns 404.
 
 Shapes:
 
 - `Movie`: `movie_id, tmdb_id` (same as `movie_id`), `title, release_date` (or null), `runtime_min, overview,
-  genres` (names), `countries` (names), `poster_path, backdrop_path, logo_path` (TMDb paths; the frontend builds
+  genres` (names), `countries` (names), `providers` (names of the US streaming services that carry it), `poster_path, backdrop_path, logo_path` (TMDb paths; the frontend builds
   URLs and picks sizes), `video_key` (YouTube key), `vote_average, vote_count` (TMDb), `imdb_rating, age_rating,
   awards` (OMDb; null unless enriched), `avg_rating` (our users' 1-5 average, or null) and `rating_count`,
-  `user_stars` (int or null), `is_saved` (bool). Nullable fields are null when unknown.
-- `Preferences`: `genre_ids` (ints), `country_codes` (ISO 3166-1), `min_rating` (0-10 or null).
+  `user_stars` (int or null), `is_saved`, `is_watched` (bool), `is_released` (release date today or earlier, by
+  MySQL's `CURDATE()`, so the frontend never compares dates itself). Nullable fields are null when unknown.
+- `Preferences`: `genre_ids` (ints), `country_codes` (ISO 3166-1), `movie_ids` (liked movies, at most 50; the
+  onboarding picks), `provider_ids` (streaming services, from `GET /api/providers`), `min_rating` (0-10 or null). Onboarding is one `PUT` of all of them: one transaction, an
+  unknown id gives 404 and an unreleased movie 400, and either leaves the old preferences in place.
 - `Rating`: `movie_id, rating` (1-5), `review` (max 500 characters, or null), `updated_at`.
-- `Recommendations`: `run_id, created_at, tastes: [{taste_no, label, because: [titles], movies: [Movie + score]}]`.
+- `Recommendations`: `run_id, created_at, on_my_services` (bool: the run only has movies on the user's
+  streaming services), `tastes: [{taste_no, label, because: [titles], movies: [Movie + score]}]`.
   The frontend shows each taste as a "Because you liked X" row.
 
 | Method and path | Input | Returns | Use case |
 | --- | --- | --- | --- |
 | `GET /api/health` | | `{"api": "ok", "db": true}` | |
-| `POST /api/users` | `{username}` | 201 `{user_id, username}`; 409 if taken | Sign up |
-| `POST /api/login` | `{username}` | `{user_id, username}`; 404 if unknown | Log in |
-| `GET /api/users` | | `[{user_id, username}]` | User picker |
-| `DELETE /api/users/{user_id}` | | 204 | Delete account |
+| `POST /api/users` | `{username, password}` | 201 `{user_id, username, token}`; 409 if taken | Sign up |
+| `POST /api/login` | `{username, password}` | `{user_id, username, token}`; 401 if wrong | Log in |
+| `POST /api/logout` | token | 204 | Log out |
+| `GET /api/me` | token | `{user_id, username}` | Restore login |
+| `GET /api/users` | | `[{user_id, username}]`, demo accounts only | Demo login |
+| `DELETE /api/users/{user_id}` | token | 204 | Delete account |
 | `GET /api/genres` | | `[{genre_id, name}]` | 1 |
 | `GET /api/countries` | | `[{code, name}]` | 1 |
+| `GET /api/providers` | | `[{provider_id, name, logo_path, movie_count}]`, services with movies, most first | 1 |
 | `GET /api/users/{user_id}/preferences` | | `Preferences` | 1 |
 | `PUT /api/users/{user_id}/preferences` | `Preferences` | `Preferences` | 1 |
-| `GET /api/movies` | `q, genre_id, country, min_rating, year_from, year_to, sort, limit, offset` | `{items: [Movie], next_offset}` | 3 |
+| `GET /api/movies` | `q, genre_id, country, min_rating, year_from, year_to, provider_id, on_my_services, sort, limit, offset` | `{items: [Movie], next_offset}` | 3 |
 | `GET /api/movies/trending` | `genre, limit` (20) | `[Movie]`, released, most popular first | Guest home |
 | `GET /api/movies/upcoming` | `genres` (comma-separated), `limit` (20) | `[Movie]`, soonest first | 4 (guests) |
 | `GET /api/movies/search` | `q` (required), `limit` (20) | `[Movie]`, title match, most popular first | 3 |
@@ -296,30 +344,43 @@ Shapes:
 | `GET /api/users/{user_id}/saved` | | `[Movie]`, newest first | 2 |
 | `POST /api/users/{user_id}/saved` | `{movie_id}` | 204, idempotent | 2 (save) |
 | `DELETE /api/users/{user_id}/saved/{movie_id}` | | 204 | 2 |
-| `GET /api/users/{user_id}/recommendations` | `genre, country, min_rating, year` | `Recommendations`: latest run (made if none); any filter makes a fresh run | 3 |
+| `GET /api/users/{user_id}/watched` | | `[Movie]`, newest first | Reviews |
+| `PUT /api/users/{user_id}/watched/{movie_id}` | | 204, idempotent; leaves the watchlist; 400 if not out yet | Reviews |
+| `DELETE /api/users/{user_id}/watched/{movie_id}` | | 204; the rating goes too | Reviews |
+| `GET /api/users/{user_id}/recommendations` | `genre, country, min_rating, year, any_service` | `Recommendations`: latest run, or a fresh one if there is none or the user's taste changed since; any filter makes a fresh run | 3 |
 | `POST /api/users/{user_id}/recommendations` | same filters | `Recommendations`: a fresh run | 3 |
 | `POST /api/users/{user_id}/recommendations/{movie_id}/dismiss` | | 204 | 2 (delete) |
+| `DELETE /api/users/{user_id}/recommendations/{movie_id}/dismiss` | | 204, undoes a dismissal | 2 |
 | `GET /api/users/{user_id}/upcoming` | `limit` (20) | `[Movie]` picked by the engine, soonest first; not saved | 4 |
 
 - `limit` is 1-50 everywhere. `sort` is `popularity` (default), `rating`, `release_date` or `title`, mapped through
   the whitelist. `next_offset` is null on the last page.
 - Recommendation filters: `genre` and `year` narrow the candidates; `country` and `min_rating` replace the user's
   saved preference for that run.
-- A run takes milliseconds, so the frontend can `POST` a fresh run whenever it opens the recommendations screen.
+- Streaming services: a user who picked services only gets recommendations on them (`on_my_services: true`);
+  `any_service=true` lifts that for one run (it counts as a filter, so GET makes a fresh run). Users with no
+  services aren't filtered. Upcoming lists ignore services (unreleased movies aren't streaming yet). Browse:
+  `provider_id` keeps one service's movies; `on_my_services=true` keeps the logged-in user's (401 for guests, an
+  empty page if they picked none).
+- The frontend can always use `GET`: it stays current after ratings, saves and preference changes (the
+  `taste_changed_at` triggers), and page views alone add no rows. `POST` forces a fresh run.
 
 ## Recommendation engine (`movierec/engine/`)
 
 The team's `engine_prototype.py` (local, not committed) implements this spec; the engine matches its behavior.
 
-**1. Signals.** Each rated or saved movie becomes a weight between -1 and +1: `w = (stars - 3) / 2`.
+**1. Signals.** Each rated, liked or saved movie becomes a weight between -1 and +1; for ratings,
+`w = (stars - 3) / 2`. Watched movies without a rating are no signal, only an exclusion.
 
 | Signal | Weight | Goes to |
 | --- | --- | --- |
 | 5 / 4 stars | +1.0 / +0.5 | Taste vectors |
 | 3 stars | 0 | Ignored |
 | 2 / 1 stars | -0.5 / -1.0 | The dislike vector |
-| Saved, unrated | +0.5 | Taste vectors; a rating replaces it |
+| Liked (onboarding pick), unrated | +1.0 | Taste vectors; a rating replaces it. Two similar picks make a taste |
+| Saved, unrated | +0.5 | Taste vectors; a rating or a like replaces it |
 | Favorite genre from preferences | +1.5 each, as a one-hot vector | Taste vectors, only while the user has fewer than 10 ratings |
+| Watched, unrated | none | Excluded from candidates |
 | Dismissed recommendation | none | Excluded from candidates |
 
 **2. Movie vectors.** One vector per movie with a number per genre (18), built from `movie_genre`: multi-hot,
@@ -346,9 +407,11 @@ for taste k: `s_k = cos(t_k, x) - beta * max(0, cos(d, x)) + lam * q`, with beta
 over voted movies, M = the 80th percentile of vote_count.
 
 **6. Candidates.** Boolean NumPy masks over the cached catalog; the user's exclusions are read fresh from MySQL.
-Not rated, saved or dismissed by the user (dismissals across all their runs); vote_count >= 20; not adult;
+Not rated, liked, saved, watched or dismissed by the user (dismissals across all their runs); vote_count >= 20; not adult;
 has genres; vote_average >= the user's minimum rating if set; origin country among the user's countries if set;
-the request's genre and year filters if given. A taste only claims movies with `cos(t_k, x) >= 0.2`.
+on one of the user's streaming services if they picked any (the ids come fresh from MySQL,
+`providers.on_my_services`, not from the cache), unless the request says `any_service`; the request's genre and
+year filters if given. A taste only claims movies with `cos(t_k, x) >= 0.2`.
 
 **7. Filling 100 slots.**
 
@@ -367,10 +430,14 @@ the request's genre and year filters if given. A taste only claims movies with `
 - **Cold start:** with no ratings, the favorite-genre signals drive the tastes. With no input at all, return the
   top movies by q.
 - **Upcoming:** the same pipeline restricted to `release_date > CURDATE()`, `limit` picks (20), sorted by date.
-  The vote and minimum-rating filters don't apply (unreleased movies have almost no votes). Computed on every call
+  The vote, minimum-rating and streaming filters don't apply (unreleased movies have almost no votes and aren't
+  streaming). Computed on every call
   and **never saved**, so page views don't add rows.
 - **Save** adds the movie to the saved list, which feeds back as +0.5.
-- **Dismiss** sets `recommendation.dismissed = 1`.
+- **Like** (an onboarding pick, `user_movie_pref`) feeds back as +1.0 until the movie is rated.
+- **Watched** movies are never recommended (upcoming movies can't be watched yet).
+- **Dismiss** sets `recommendation.dismissed = 1` in all the user's runs; un-dismiss sets it back to 0. Neither
+  touches `taste_changed_at` (the rendered run already hides dismissed rows), so the current run stays put.
 
 **9. Catalog cache.** Load `movie_genre`, `movie_country` and the movie columns (vote_average, vote_count,
 release_date, adult, popularity) once at API startup in FastAPI's lifespan. Cache the arrays in
@@ -391,6 +458,7 @@ MySQL fetch is the slow step, not the scoring.
 | `lam` (quality weight) | 0.15 |
 | `M` (votes for full credibility) | 80th percentile of vote_count |
 | `min_votes` | 20 |
+| `liked_weight` | 1.0 |
 | `saved_weight` | 0.5 |
 | `pref_weight` / `pref_until_ratings` | 1.5 / 10 |
 
@@ -410,7 +478,8 @@ Rust (`engine-rs/`, PyO3 + maturin) is optional. If built, it must:
 - Two divergent tastes: 10 Horror and 10 Romance films at 5 stars give two tastes, a 50/50 split and no hybrids at
   the top.
 - Movies resembling disliked genre pairings rank lower than without the dislikes.
-- Rated, saved and dismissed movies are never recommended; no movie appears twice.
+- Rated, liked, saved, watched and dismissed movies are never recommended; no movie appears twice.
+- Liked movies alone make tastes; a rating replaces a like.
 - The same inputs give the same output.
 - 3 favorite genres and no ratings give 3 tastes (34/33/33); after 10 ratings the favorites stop counting.
 - Narrow filters move leftover slots to other tastes without errors.
@@ -443,6 +512,17 @@ Rust (`engine-rs/`, PyO3 + maturin) is optional. If built, it must:
   the vote floor.
 - **Attribution:** the frontend must show TMDB's approved logo and "This product uses the TMDB API but is not
   endorsed or certified by TMDB." on an About or Credits screen; tell the frontend teammate. Repeat it in the README.
+  Streaming data (watch providers) comes from JustWatch through TMDb, which requires crediting JustWatch wherever
+  services are shown ("Streaming data by JustWatch").
+
+## Streaming services (`scripts/import_providers.py`, run by the team)
+
+- Reads the movie ids in `data/movie.csv.gz` and asks `/movie/{id}/watch/providers` for each (about 2,200
+  requests, 1.5 minutes), plus `/watch/providers/movie?watch_region=` for names and logos. Needs `TMDB_TOKEN`.
+- Writes `data/provider.csv.gz` (only services that carry a snapshot movie) and `data/movie_provider.csv.gz`, and
+  adds a section to `data/SNAPSHOT.md`. `--region XX` adds another region next to the existing rows.
+- `setup_db.py` loads both files when they exist and leaves the tables empty when they don't, so the app runs
+  either way. The tests make their own services (ids 990001-990002) and don't need the files.
 
 ## OMDb enrichment (planned, not implemented yet)
 
@@ -477,14 +557,21 @@ are the plan, not settled decisions.
   `zz_test_...` and delete them after each test, and read the movie ids they need with SQL, never hard-coded.
 - Engine tests use plain arrays.
 - Must pass:
-  - sign up then log in returns the same user; a taken username gets 409;
-  - an unknown user gets 404;
+  - sign up then log in returns the same user; a taken username gets 409; a wrong password gets 401;
+  - only the password's hash and the token's hash are stored;
+  - user endpoints without a token get 401, and another user's get 403;
   - a preferences round trip;
   - a rating PUT twice leaves one row; rating an unreleased movie gets 400;
   - saving twice is idempotent;
   - browse filters and paging;
   - `q = "' OR 1=1 --"` returns ordinary results;
-  - recommendations exclude rated, saved and dismissed movies;
+  - movie lists work for guests, and a bad token gets 401;
+  - onboarding picks round-trip through preferences, must exist and be released, and count as watched;
+  - watched: round trip, unreleased gets 400, watching takes a movie off the watchlist, rating marks it watched,
+    un-watching removes the rating;
+  - recommendations exclude rated, saved, watched and dismissed movies; undoing a dismissal brings the movie back
+    in the same run;
+  - `GET` recommendations makes a fresh run after a taste change, and not after a dismissal;
   - upcoming returns only future dates and saves no run;
   - the engine tests above.
 - Run `pytest` before calling any task done.
@@ -497,7 +584,7 @@ are the plan, not settled decisions.
   - requirements and the commands above;
   - how to start the frontend and point it at the API (instructions from the frontend teammate);
   - the demo users;
-  - the no-authentication note;
+  - the demo password for the fake users;
   - the TMDB credit.
 - Before submitting, a teammate runs the zip on a clean machine using only the README.
 
@@ -505,8 +592,9 @@ are the plan, not settled decisions.
 
 1. **Foundations:** `db.py`, `/api/health`, every contract endpoint stubbed with sample data in the right shape (so the
    frontend teammate can start), and the catalog loader. Gate: the frontend can call the stubs.
-2. **Data and users:** the full snapshot and `setup_db.py`, pseudo login, preferences, ratings, saved, browse,
-   and fake-user seeding. Gate: after a fresh setup, log in as a fake user and rate and save movies through the API.
+2. **Data and users:** the full snapshot and `setup_db.py`, password logins, preferences, ratings, saved,
+   watched, browse, and fake-user seeding. Gate: after a fresh setup, log in as a fake user and rate and save
+   movies through the API.
 3. **Recommendations:** the engine, recommendation endpoints, dismiss and upcoming. Gate: `fake_horror_romance`
    gets two taste rows split 50/50.
 4. **Polish and submission:** tests, tuning, the README, `make_zip.py` and a clean-machine run; optional Rust. Gate:

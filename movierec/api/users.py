@@ -1,27 +1,40 @@
-"""Sign up, log in (username only, no passwords), the user picker, and everything a user owns:
-preferences, ratings, saved movies."""
+"""Accounts (sign up, log in, log out, delete) and everything a user owns: preferences, ratings, saved and
+watched movies. Every /users/{user_id}/... endpoint needs that user's login token."""
 from fastapi import APIRouter
 
-from movierec.api.deps import DB, UserId
-from movierec.api.models import Login, Movie, Preferences, RatedMovie, Rating, RatingIn, SaveIn, User
-from movierec.services import prefs, ratings, saved, users
+from movierec.api.deps import DB, Me, Token, UserId
+from movierec.api.models import Login, Movie, Preferences, RatedMovie, Rating, RatingIn, SaveIn, Session, SignUp, User
+from movierec.services import prefs, ratings, saved, users, watched
 
 router = APIRouter(tags=["users"])
 
 
-@router.post("/users", response_model=User, status_code=201)
-def signup(body: Login, conn: DB):
-    return users.signup(conn, body.username)
+@router.post("/users", response_model=Session, status_code=201)
+def signup(body: SignUp, conn: DB):
+    """Create an account; it comes back logged in."""
+    return users.signup(conn, body.username, body.password)
 
 
-@router.post("/login", response_model=User)
+@router.post("/login", response_model=Session)
 def login(body: Login, conn: DB):
-    return users.login(conn, body.username)
+    return users.login(conn, body.username, body.password)
+
+
+@router.post("/logout", status_code=204)
+def logout(me: Me, token: Token, conn: DB):
+    users.logout(conn, token.credentials)
 
 
 @router.get("/users", response_model=list[User])
-def list_users(conn: DB):
-    return users.all_users(conn)
+def demo_accounts(conn: DB):
+    """The seeded demo accounts, for the login page's one-click buttons (password: demo-password)."""
+    return users.demo_users(conn)
+
+
+@router.get("/me", response_model=User)
+def whoami(me: Me):
+    """The user behind the token, e.g. to restore a login when the page reloads."""
+    return me
 
 
 @router.delete("/users/{user_id}", status_code=204)
@@ -67,3 +80,20 @@ def save_movie(user_id: UserId, body: SaveIn, conn: DB):
 @router.delete("/users/{user_id}/saved/{movie_id}", status_code=204)
 def unsave_movie(user_id: UserId, movie_id: int, conn: DB):
     saved.remove(conn, user_id, movie_id)
+
+
+@router.get("/users/{user_id}/watched", response_model=list[Movie])
+def list_watched(user_id: UserId, conn: DB):
+    return watched.for_user(conn, user_id)
+
+
+@router.put("/users/{user_id}/watched/{movie_id}", status_code=204)
+def mark_watched(user_id: UserId, movie_id: int, conn: DB):
+    """Idempotent; takes the movie off the watchlist. 400 if it isn't out yet."""
+    watched.add(conn, user_id, movie_id)
+
+
+@router.delete("/users/{user_id}/watched/{movie_id}", status_code=204)
+def unmark_watched(user_id: UserId, movie_id: int, conn: DB):
+    """Also deletes the user's rating and review of it."""
+    watched.remove(conn, user_id, movie_id)

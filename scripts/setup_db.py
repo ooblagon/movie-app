@@ -32,7 +32,10 @@ DB_DIR = ROOT / "db"
 DATA = ROOT / "data"
 CONFIG = ROOT / "config.ini"
 
-TABLES = ["genre", "country", "dataset_meta", "movie", "movie_genre", "movie_country"]  # parents first
+TABLES = ["genre", "country", "dataset_meta", "movie", "movie_genre", "movie_country",
+          "provider", "movie_provider"]  # parents first
+# Streaming data comes from a separate pull (scripts/import_providers.py); without its files the tables stay empty
+OPTIONAL = {"provider", "movie_provider"}
 APP_USER = "movie_app"
 BATCH = 5000
 SAMPLE_RELEASED, SAMPLE_UPCOMING = 300, 30  # movies kept by --sample
@@ -58,6 +61,9 @@ def run_sql_file(conn, path):
 
 def read_csv(table):
     """The header row and every row of data/<table>.csv.gz. An empty cell becomes NULL."""
+    if table in OPTIONAL and not (DATA / f"{table}.csv.gz").exists():
+        print(f"  data/{table}.csv.gz not found: {table} stays empty (see scripts/import_providers.py)")
+        return [], []
     with gzip.open(DATA / f"{table}.csv.gz", "rt", newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
         columns = next(reader)
@@ -74,7 +80,7 @@ def sample(data):
     upcoming = [m for m in movies if m[released_at] is not None and m[released_at] > today][:SAMPLE_UPCOMING]
     data["movie"] = (columns, released + upcoming)
     keep = {m[columns.index("movie_id")] for m in released + upcoming}
-    for table in ("movie_genre", "movie_country"):
+    for table in ("movie_genre", "movie_country", "movie_provider"):
         cols, rows = data[table]
         data[table] = (cols, [r for r in rows if r[cols.index("movie_id")] in keep])
     cols, rows = data["dataset_meta"]
@@ -86,6 +92,8 @@ def load(conn, data):
     with conn.cursor() as cur:
         for table in TABLES:
             columns, rows = data[table]
+            if not columns:
+                continue
             names = ", ".join(f"`{c}`" for c in columns)
             sql = f"INSERT INTO `{table}` ({names}) VALUES ({', '.join(['%s'] * len(columns))})"
             for start in range(0, len(rows), BATCH):

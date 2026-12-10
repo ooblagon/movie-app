@@ -2,6 +2,7 @@
 Every movie list takes an optional user_id that fills in `user_stars` and `is_saved`."""
 from movierec.services import NotFound
 from movierec.services.cards import cards, placeholders
+from movierec.services.providers import REGION
 
 # ORDER BY clauses by the request's `sort`. Each ends in movie_id so pages never shuffle.
 SORTS = {
@@ -44,9 +45,12 @@ def like(text):
     return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def browse(conn, q, genre_id, country, min_rating, year_from, year_to, sort, limit, offset, user_id):
+def browse(conn, q, genre_id, country, min_rating, year_from, year_to, sort, limit, offset, user_id,
+           provider_id=None, on_my_services=False):
     """Every filter is `(%s IS NULL OR ...)`, so a NULL turns it off (the contract sp_filter_movies will have).
-    Fetches limit + 1 rows to know whether there is a next page."""
+    provider_id keeps movies on that streaming service; on_my_services keeps movies on any of the user's (none
+    if they picked no services). Fetches limit + 1 rows to know whether there is a next page."""
+    services_of = user_id if on_my_services else None
     rows = cards(conn, user_id, f"""
         WHERE (%s IS NULL OR m.title LIKE %s)
           AND (%s IS NULL OR {HAS_GENRE})
@@ -54,10 +58,16 @@ def browse(conn, q, genre_id, country, min_rating, year_from, year_to, sort, lim
           AND (%s IS NULL OR m.vote_average >= %s)
           AND (%s IS NULL OR YEAR(m.release_date) >= %s)
           AND (%s IS NULL OR YEAR(m.release_date) <= %s)
+          AND (%s IS NULL OR EXISTS (SELECT 1 FROM movie_provider mp
+                                      WHERE mp.movie_id = m.movie_id AND mp.provider_id = %s AND mp.region = %s))
+          AND (%s IS NULL OR EXISTS (SELECT 1 FROM movie_provider mp
+                                       JOIN user_provider_pref up ON up.provider_id = mp.provider_id
+                                      WHERE mp.movie_id = m.movie_id AND mp.region = %s AND up.user_id = %s))
         ORDER BY {SORTS[sort]}
         LIMIT %s OFFSET %s""",
         (q, like(q) if q else None, genre_id, genre_id, country, country, min_rating, min_rating,
-         year_from, year_from, year_to, year_to, limit + 1, offset))
+         year_from, year_from, year_to, year_to, provider_id, provider_id, REGION, services_of, REGION, services_of,
+         limit + 1, offset))
     return {"items": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
 
 

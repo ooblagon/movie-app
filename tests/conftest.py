@@ -3,16 +3,18 @@
     python scripts/setup_db.py --database movie_rec_test --sample --reset
 
 They log in as movie_app from config.ini. Set MOVIEREC_TEST_DB to use another database. Every user a test creates
-is named zz_test_..., and they are deleted (with everything they own) after each test.
+is named zz_test_..., and they are deleted (with everything they own) after each test. Passwords are hashed with
+cheap argon2 settings here so the tests stay fast; the app itself uses the library's defaults.
 """
 import itertools
 import os
 
 import pymysql
 import pytest
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 
-from movierec import config, db
+from movierec import auth, config, db
 from movierec.api.main import app
 from movierec.services import recs
 
@@ -52,7 +54,10 @@ def sql(test_db):
 
 
 @pytest.fixture
-def client(test_db, sql):
+def client(test_db, sql, monkeypatch):
+    monkeypatch.setattr(auth, "ph", PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
+    monkeypatch.setattr(auth, "_dummy_hash", None)
+    monkeypatch.setattr(auth, "needs_rehash", lambda stored: False)  # never weaken the seeded users' hashes
     with TestClient(app) as c:
         yield c
     sql(r"DELETE FROM users WHERE username LIKE 'zz\_test\_%'")
@@ -60,9 +65,12 @@ def client(test_db, sql):
 
 @pytest.fixture
 def new_user(client):
-    """new_user() -> the id of a fresh user with no ratings, saved movies or preferences."""
+    """new_user() -> the id of a fresh user with no ratings, saved movies or preferences. The client is then logged
+    in as that user (its Authorization header carries their token) until the next new_user()."""
     def make():
-        r = client.post("/api/users", json={"username": f"zz_test_{os.getpid()}_{next(_names)}"})
+        r = client.post("/api/users", json={"username": f"zz_test_{os.getpid()}_{next(_names)}",
+                                            "password": "test password"})
         assert r.status_code == 201
+        client.headers["Authorization"] = f"Bearer {r.json()['token']}"
         return r.json()["user_id"]
     return make

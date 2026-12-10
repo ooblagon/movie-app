@@ -13,12 +13,16 @@ class UserInput:
     """Everything the engine needs to know about one user, read from the database by the service."""
     ratings: dict[int, int] = field(default_factory=dict)   # movie_id -> stars (1-5)
     saved: set[int] = field(default_factory=set)
+    liked: set[int] = field(default_factory=set)            # picked as liked (onboarding), no stars
+    watched: set[int] = field(default_factory=set)          # seen; never recommended, no weight of its own
     favorite_genres: list[int] = field(default_factory=list)
     dismissed: set[int] = field(default_factory=set)        # across all of the user's runs
     min_rating: float | None = None
     countries: list[str] = field(default_factory=list)
     genre_id: int | None = None                             # only movies with this genre
     year: int | None = None                                 # only movies released this year
+    on_services: set[int] | None = None                     # only these movies (on the user's streaming
+                                                            # services); None = no restriction
 
 
 def recommend(cat, user, cfg=EngineConfig(), upcoming=False, slots=None, today=None):
@@ -71,8 +75,11 @@ def recommend(cat, user, cfg=EngineConfig(), upcoming=False, slots=None, today=N
 
 
 def user_signals(cat, user, cfg):
-    """[(key, unit_vector, weight)] with key ("m", movie_id) or ("g", genre_id). A rating overrides saving."""
+    """[(key, unit_vector, weight)] with key ("m", movie_id) or ("g", genre_id).
+    A rating overrides a like, and a like overrides saving."""
     weights = {("m", m): (stars - 3) / 2 for m, stars in user.ratings.items()}
+    for m in user.liked:
+        weights.setdefault(("m", m), cfg.liked_weight)
     for m in user.saved:
         weights.setdefault(("m", m), cfg.saved_weight)
     signals = []
@@ -136,12 +143,16 @@ def quality(cat, cfg):
 def candidates(cat, user, cfg, upcoming, today):
     """Boolean mask of movies that may be recommended to this user."""
     mask = cat.X.any(axis=1) & ~cat.adult
-    if upcoming:  # unreleased movies have (almost) no votes, so the vote and rating filters don't apply
-        mask &= cat.release_day > today
+    if upcoming:  # unreleased movies have (almost) no votes and aren't streaming yet, so the vote, rating and
+        mask &= cat.release_day > today  # streaming-service filters don't apply
     else:
         mask &= cat.vote_count >= cfg.min_votes
         if user.min_rating is not None:
             mask &= cat.vote_average >= user.min_rating
+        if user.on_services is not None:
+            streaming = np.zeros_like(mask)
+            streaming[cat.rows(user.on_services)] = True
+            mask &= streaming
     if user.genre_id is not None:
         mask &= (cat.X[:, cat.genre_ids == user.genre_id] > 0).any(axis=1)
     if user.year is not None:
@@ -151,7 +162,7 @@ def candidates(cat, user, cfg, upcoming, today):
         in_countries = np.zeros_like(mask)
         in_countries[cat.country_row[np.isin(cat.country_code, list(user.countries))]] = True
         mask &= in_countries
-    mask[cat.rows(set(user.ratings) | user.saved | user.dismissed)] = False
+    mask[cat.rows(set(user.ratings) | user.saved | user.liked | user.watched | user.dismissed)] = False
     return mask
 
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Bookmark, Check, ChevronDown, Star, Volume2, VolumeX, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { formatDate, formatRuntime } from "@/lib/format";
+import { formatDate, formatRuntime, releaseYear } from "@/lib/format";
 import { canPlaySound, hoverCards, previewSound, usePreviewSound } from "@/lib/preview-sound";
 import { useMovieActions } from "@/lib/use-movie-actions";
 import type { Movie } from "@/lib/types";
@@ -262,7 +262,7 @@ export function HoverCard({ movie, placement, phase, onPointerEnter, onPointerLe
           ) : (
             <Dotted
               items={[
-                <span key="y" className="text-foreground">{movie.release_date.slice(0, 4)}</span>,
+                <span key="y" className="text-foreground">{releaseYear(movie.release_date)}</span>,
                 movie.runtime_min ? formatRuntime(movie.runtime_min) : null,
                 movie.imdb_rating !== null ? (
                   <span key="imdb">

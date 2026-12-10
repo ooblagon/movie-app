@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Bookmark, Check, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { formatDate } from "@/lib/format";
+import { formatDate, releaseYear } from "@/lib/format";
 import { useMovieActions } from "@/lib/use-movie-actions";
 import type { Movie } from "@/lib/types";
 import { HoverCard, placeHoverCard, type HoverPhase, type Placement } from "./HoverCard";
@@ -161,7 +161,7 @@ export function MovieCard({ movie }: { movie: Movie }) {
         <p className="truncate text-xs text-muted">
           {upcoming
             ? formatDate(movie.release_date)
-            : `${movie.release_date.slice(0, 4)} · ${movie.genres.slice(0, 2).join(", ")}`}
+            : [releaseYear(movie.release_date), movie.genres.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}
         </p>
         {watched && released && (
           <div className="-my-1 shrink-0 motion-safe:animate-pop-in">

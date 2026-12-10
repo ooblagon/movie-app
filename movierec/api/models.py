@@ -4,13 +4,26 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 
 
+Username = Field(pattern=r"^[A-Za-z0-9_]{3,30}$")
+
+
+class SignUp(BaseModel):
+    username: str = Username
+    password: str = Field(min_length=8, max_length=128)  # the cap keeps hashing cheap to refuse
+
+
 class Login(BaseModel):
-    username: str = Field(pattern=r"^[A-Za-z0-9_]{3,30}$")
+    username: str = Username
+    password: str = Field(min_length=1, max_length=128)
 
 
 class User(BaseModel):
     user_id: int
     username: str
+
+
+class Session(User):
+    token: str  # send back as `Authorization: Bearer <token>`
 
 
 class Genre(BaseModel):
@@ -26,7 +39,16 @@ class Country(BaseModel):
 class Preferences(BaseModel):
     genre_ids: list[int] = []
     country_codes: list[str] = []
+    movie_ids: list[int] = Field([], max_length=50)  # movies picked as liked, e.g. during onboarding
+    provider_ids: list[int] = []  # streaming services the user has
     min_rating: float | None = Field(None, ge=0, le=10)
+
+
+class Provider(BaseModel):
+    provider_id: int
+    name: str
+    logo_path: str | None        # TMDb image path
+    movie_count: int             # movies it streams in the snapshot
 
 
 class Movie(BaseModel):
@@ -34,10 +56,12 @@ class Movie(BaseModel):
     tmdb_id: int | None
     title: str
     release_date: date | None
+    is_released: bool            # release_date is today or earlier (MySQL's CURDATE()), or unknown
     runtime_min: int | None
     overview: str | None
     genres: list[str]
     countries: list[str]
+    providers: list[str]         # streaming services (subscription) that carry it, US
     poster_path: str | None      # TMDb image paths; the frontend builds the URLs and picks sizes
     backdrop_path: str | None
     logo_path: str | None
@@ -51,6 +75,7 @@ class Movie(BaseModel):
     rating_count: int
     user_stars: int | None = None
     is_saved: bool = False
+    is_watched: bool = False
 
 
 class MoviePage(BaseModel):
@@ -94,4 +119,5 @@ class Taste(BaseModel):
 class Recommendations(BaseModel):
     run_id: int
     created_at: datetime
+    on_my_services: bool         #has movies on the user's streaming services
     tastes: list[Taste]

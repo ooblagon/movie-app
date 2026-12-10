@@ -3,7 +3,11 @@ export function formatRuntime(min: number) {
   return h ? `${h}h ${min % 60}m` : `${min}m`;
 }
 
-export function formatDate(iso: string) {
+// "2024", or "" when the release date isn't known.
+export const releaseYear = (iso: string | null) => iso?.slice(0, 4) ?? "";
+
+export function formatDate(iso: string | null) {
+  if (!iso) return "date to be announced";
   return new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",

@@ -86,11 +86,25 @@ def test_dislikes_push_similar_movies_down():
     assert len(top_after & set(horror_comedies)) < len(top_before & set(horror_comedies))
 
 
-def test_rated_saved_dismissed_never_recommended_and_no_duplicates():
-    user = UserInput(ratings=HORROR_FANS | {11: 2, 12: 3}, saved={13, 14}, dismissed={15, 16})
+def test_rated_saved_watched_dismissed_never_recommended_and_no_duplicates():
+    user = UserInput(ratings=HORROR_FANS | {11: 2, 12: 3}, saved={13, 14}, watched={17, 18}, dismissed={15, 16})
     result = picks(recommend(CAT, user))
-    assert not set(result) & (set(user.ratings) | user.saved | user.dismissed)
+    assert not set(result) & (set(user.ratings) | user.saved | user.watched | user.dismissed)
     assert len(result) == len(set(result))
+
+
+def test_liked_movies_make_tastes_without_stars():
+    # Two horror picks and two romance picks: each pair weighs 2.0 (>= min_taste_weight), so two tastes
+    result = recommend(CAT, UserInput(liked={1, 2, 41, 42}))
+    assert {t["label"] for t in result["tastes"]} == {"Horror", "Romance"}
+    assert not {1, 2, 41, 42} & set(picks(result))  # picks are never recommended back
+    assert all(set(t["because"]) <= {1, 2, 41, 42} for t in result["tastes"])
+
+
+def test_a_rating_overrides_a_like():
+    # Liked, then rated 1 star: the dislike wins, so the user has no horror taste left
+    result = recommend(CAT, UserInput(liked={1, 2}, ratings={1: 1, 2: 1}, saved=set(range(41, 45))))
+    assert [t["label"] for t in result["tastes"]] == ["Romance"]
 
 
 def test_deterministic():
@@ -141,6 +155,21 @@ def test_filters_that_leave_almost_nothing_dont_error():
 def test_min_rating_filter():
     result = picks(recommend(CAT, UserInput(ratings=HORROR_FANS, min_rating=8.0)))
     assert result and all(CAT.vote_average[CAT.rows([m])[0]] >= 8.0 for m in result)
+
+
+def test_streaming_services_filter():
+    streaming = set(range(11, 31)) | set(range(41, 61))  # some Horror and some Romance movies
+    result = picks(recommend(CAT, UserInput(ratings={**HORROR_FANS, **ROMANCE_FANS}, on_services=streaming)))
+    assert result and set(result) <= streaming
+    assert picks(recommend(CAT, UserInput(ratings=HORROR_FANS, on_services=set()))) == []  # nothing streams
+
+
+def test_upcoming_ignores_streaming_services():
+    today = date(2026, 1, 1)
+    dates = [date(2025, 6, 1), date(2026, 6, 1)] * 50
+    cat = make_catalog([[HORROR]] * 100, release_dates=dates)
+    user = UserInput(favorite_genres=[HORROR], on_services={1})  # only a released movie streams
+    assert len(picks(recommend(cat, user, upcoming=True, slots=20, today=today))) == 20
 
 
 def test_upcoming_only_future():

@@ -16,4 +16,15 @@ Pulled 2026-12-07 with scripts/import_tmdb.py.
 
 Empty cells in the CSVs mean NULL.
 
+## Streaming services
+
+Pulled with scripts/import_providers.py (TMDb watch providers, subscription only, regions: US).
+
+| Table | Rows |
+|---|---|
+| provider | 106 |
+| movie_provider | 4754 |
+
+Streaming data is provided by JustWatch through TMDb.
+
 This product uses the TMDB API but is not endorsed or certified by TMDB.
