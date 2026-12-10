@@ -12,7 +12,8 @@ import type { LoggedIn, User } from "./types";
 // - Marking a movie watched takes it off the watchlist.
 // - A rating needs a watched movie: rating marks it watched; un-watching removes the rating (and review).
 // - Removing just the rating keeps the movie watched.
-// If a call fails, the lists are read again from the API so the screen matches the database.
+// If a call fails, the change is undone on screen, the lists are read again from the API so the screen matches
+// the database, and `error` says what went wrong (components/ErrorToast.tsx shows it).
 
 export type Session = {
   ready: boolean; // false during server render, true once the browser state is read
@@ -27,6 +28,7 @@ export type Session = {
   dismissed: number[]; // "Not tonight" this visit (the backend keeps them all and the engine skips them)
   needsOnboarding: boolean; // true from sign-up until onboarding is finished or skipped
   version: number; // goes up after every change the API accepted, so pages know to fetch again
+  error: { id: number; text: string } | null; // the last change the API refused (id: a new one each time)
 };
 
 const KEY = "movierec-session";
@@ -39,7 +41,7 @@ const LISTS = {
   loved: [],
   dismissed: [],
 } satisfies Partial<Session>;
-const BLANK = { user: null, token: null, needsOnboarding: false, version: 0, ...LISTS };
+const BLANK = { user: null, token: null, needsOnboarding: false, version: 0, error: null, ...LISTS };
 const SERVER: Session = { ...BLANK, ready: false };
 const EMPTY: Session = { ...BLANK, ready: true };
 
@@ -100,17 +102,24 @@ async function sync() {
   }
 }
 
-// Show the change now, then send it. Success bumps `version`; failure reloads the lists from the API.
-async function change(patch: Partial<Session>, send: (userId: number) => Promise<unknown>) {
-  const user = load().user;
-  if (!user) return;
+// Show the change now, then send it. Success bumps `version` and resolves true. Failure puts the changed
+// fields back (`dismissed` isn't on the server's lists, so sync() alone wouldn't), reloads the lists, sets
+// `error` and resolves false. It never rejects, so callers can fire and forget.
+let errors = 0;
+async function change(patch: Partial<Session>, send: (userId: number) => Promise<unknown>): Promise<boolean> {
+  const before = load();
+  if (!before.user) return false;
   set(patch);
   try {
-    await send(user.user_id);
+    await send(before.user.user_id);
     set({ version: load().version + 1 });
+    return true;
   } catch (e) {
+    const undo = Object.fromEntries(Object.keys(patch).map((k) => [k, before[k as keyof Session]]));
+    const text = e instanceof api.ApiError ? e.message : "Something went wrong. Try again.";
+    set({ ...undo, error: { id: ++errors, text } });
     await sync();
-    throw e;
+    return false;
   }
 }
 
@@ -134,9 +143,6 @@ function omit<T>(r: Record<number, T>, id: number): Record<number, T> {
 export const isWatched = (s: Session, movieId: number) => s.watched.includes(movieId);
 export const onWatchlist = (s: Session, movieId: number) => s.watchlist.includes(movieId);
 
-// A failed change has already been undone on screen (sync()); log it rather than crash a click handler.
-const quietly = (p: Promise<unknown>) => p.catch((e) => console.warn(e instanceof Error ? e.message : e));
-
 export const session = {
   // After POST /api/login.
   signIn(login: LoggedIn) {
@@ -155,16 +161,15 @@ export const session = {
     api.setApiToken(null, expired);
     set(BLANK);
   },
+  // Each change below resolves true once the API accepted it, false if it didn't (and is undone on screen).
   toggleWatchlist(movieId: number) {
-    session.setOnWatchlist(movieId, !onWatchlist(load(), movieId));
+    return session.setOnWatchlist(movieId, !onWatchlist(load(), movieId));
   },
   // Put on or take off the watchlist (unlike toggle, safe to call twice).
   setOnWatchlist(movieId: number, on: boolean) {
     const s = load();
-    return quietly(
-      change({ watchlist: on ? withId(s.watchlist, movieId) : without(s.watchlist, movieId) }, (u) =>
-        on ? api.addToWatchlist(u, movieId) : api.removeFromWatchlist(u, movieId),
-      ),
+    return change({ watchlist: on ? withId(s.watchlist, movieId) : without(s.watchlist, movieId) }, (u) =>
+      on ? api.addToWatchlist(u, movieId) : api.removeFromWatchlist(u, movieId),
     );
   },
   // Watched on: off the watchlist. Watched off: the rating and review go too.
@@ -173,21 +178,21 @@ export const session = {
     const patch = watched
       ? { watched: withId(s.watched, movieId), watchlist: without(s.watchlist, movieId) }
       : { watched: without(s.watched, movieId), ratings: omit(s.ratings, movieId), reviews: omit(s.reviews, movieId) };
-    return quietly(change(patch, (u) => (watched ? api.markWatched(u, movieId) : api.unmarkWatched(u, movieId))));
+    return change(patch, (u) => (watched ? api.markWatched(u, movieId) : api.unmarkWatched(u, movieId)));
   },
   // A rating marks the movie watched. null removes the rating (and its review) but keeps it watched.
   rate(movieId: number, rating: number | null) {
     const s = load();
     if (rating === null)
-      return quietly(
-        change({ ratings: omit(s.ratings, movieId), reviews: omit(s.reviews, movieId) }, (u) => api.deleteRating(u, movieId)),
+      return change({ ratings: omit(s.ratings, movieId), reviews: omit(s.reviews, movieId) }, (u) =>
+        api.deleteRating(u, movieId),
       );
     const patch = {
       ratings: { ...s.ratings, [movieId]: rating },
       watched: withId(s.watched, movieId),
       watchlist: without(s.watchlist, movieId),
     };
-    return quietly(change(patch, (u) => api.putRating(u, movieId, rating, s.reviews[movieId] ?? null)));
+    return change(patch, (u) => api.putRating(u, movieId, rating, s.reviews[movieId] ?? null));
   },
   // "Not tonight" on a pick, or undoing it.
   setDismissed(movieId: number, dismissed: boolean) {
@@ -200,9 +205,9 @@ export const session = {
   review(movieId: number, text: string | null) {
     const s = load();
     const stars = s.ratings[movieId];
-    if (stars === undefined) return Promise.resolve();
+    if (stars === undefined) return Promise.resolve(false);
     const reviews = text ? { ...s.reviews, [movieId]: text } : omit(s.reviews, movieId);
-    return quietly(change({ reviews }, (u) => api.putRating(u, movieId, stars, text)));
+    return change({ reviews }, (u) => api.putRating(u, movieId, stars, text));
   },
   // Onboarding's Finish: streaming services, favorite genres and the loved movies, in one PUT preferences.
   // Loved movies count as liked (no stars) and are marked watched by the backend.
@@ -219,6 +224,9 @@ export const session = {
     });
     set({ needsOnboarding: false });
     await sync();
+  },
+  dismissError() {
+    set({ error: null });
   },
   skipOnboarding() {
     set({ needsOnboarding: false });

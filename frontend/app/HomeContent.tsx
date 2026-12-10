@@ -20,8 +20,8 @@ export function HomeContent() {
   const [rows, setRows] = useState<Rows | null>(null);
   const [error, setError] = useState(false);
 
-  // Fetched in the browser once it knows who's signed in, and again after every change (version): the
-  // backend starts a fresh run when the user's taste changed, so the rows follow ratings and saves.
+  // Fetched in the browser once it knows who's signed in, and only then: saving or rating here doesn't
+  // reshuffle the rows mid-scroll (the backend would make a fresh run). The next visit gets the new picks.
   useEffect(() => {
     if (!userId) return;
     let live = true;
@@ -36,7 +36,7 @@ export function HomeContent() {
     return () => {
       live = false;
     };
-  }, [userId, s.version]);
+  }, [userId]);
   const tastes = useMemo(() => rows?.recs.tastes ?? [], [rows]);
 
   // Banner: each taste's best pick in turn, so every taste gets a slide.

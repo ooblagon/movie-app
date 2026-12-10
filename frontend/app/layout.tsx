@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import { Suspense } from "react";
 import { AuthCover, AuthGate } from "@/components/AuthGate";
+import { ErrorToast } from "@/components/ErrorToast";
 import { Navbar } from "@/components/Navbar";
 import "./globals.css";
 
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         {/* Touch devices: room at the bottom for the tab bar */}
         <main className="flex-1 pb-[calc(52px+env(safe-area-inset-bottom))] mouse:pb-0">{children}</main>
+        <ErrorToast />
       </body>
     </html>
   );

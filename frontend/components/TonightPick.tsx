@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Bookmark, Check, ChevronRight, ThumbsDown, ThumbsUp, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { formatRuntime } from "@/lib/format";
+import { formatRuntime, releaseYear } from "@/lib/format";
 import { useHoverCardOpen } from "@/lib/preview-sound";
 import { useSession } from "@/lib/session";
 import { applyChoice, choiceOf, nextPicks, PICKS_PER_BATCH, type Choice, type Pick } from "@/lib/tonight";
@@ -68,6 +68,15 @@ function Picker({ userId, first }: { userId: number; first: Pick[] }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // One queue per movie: a choice and its Undo go out in order, never at the same time, so the server ends
+  // up where the screen is. A refused step shows the shared error toast (lib/session.ts) and undoes itself.
+  const queues = useRef(new Map<number, Promise<boolean>>());
+  const send = (id: number, from: Choice | null, to: Choice | null) => {
+    const next = (queues.current.get(id) ?? Promise.resolve(true)).then(() => applyChoice(id, from, to));
+    queues.current.set(id, next);
+    return next;
+  };
+
   const { picks } = run;
   const n = picks.length;
   const atEnd = idx >= n;
@@ -97,7 +106,9 @@ function Picker({ userId, first }: { userId: number; first: Pick[] }) {
     if (from === to) return;
     const at = idx;
     const moveOn = idx === far && from === null && to !== null;
-    void applyChoice(userId, id, from, to);
+    void send(id, from, to).then((ok) => {
+      if (!ok) setToast((t) => (t?.text === text ? null : t)); // the error toast says what happened instead
+    });
     setSeenOpen(false);
     track("tonight_choice", { movie_id: id, choice: to ?? "cleared", changed: from !== null, index: at });
     if (moveOn) {
@@ -120,7 +131,7 @@ function Picker({ userId, first }: { userId: number; first: Pick[] }) {
     showToast({
       text,
       undo: () => {
-        void applyChoice(userId, id, to, from);
+        void send(id, to, from);
         setIdx(at);
         // Undoing the choice that moved on also un-reaches the next pick (its card shrinks back to a dot),
         // so choosing again moves on as before.
@@ -381,7 +392,7 @@ function PickBillboard({ pick, label, children }: { pick: Pick; label: string; c
   const [showing, setShowing] = useState(false);
   const [muted, setMuted] = useState(true);
   const quiet = play && showing;
-  const meta = [movie.release_date?.slice(0, 4), movie.runtime_min && formatRuntime(movie.runtime_min), movie.genres.slice(0, 2).join(" · ")];
+  const meta = [releaseYear(movie.release_date), movie.runtime_min && formatRuntime(movie.runtime_min), movie.genres.slice(0, 2).join(" · ")];
 
   useEffect(() => {
     const mute = () => setMuted(true);

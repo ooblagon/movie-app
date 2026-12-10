@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Bookmark, ChevronLeft, ChevronRight, Film, Star, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useMovieActions } from "@/lib/use-movie-actions";
-import { formatRuntime } from "@/lib/format";
+import { formatRuntime, releaseYear } from "@/lib/format";
 import { useHoverCardOpen } from "@/lib/preview-sound";
 import { tmdbImage } from "@/lib/images";
 import type { Movie } from "@/lib/types";
@@ -128,7 +128,7 @@ function MovieSlide({ movie, label, index, count, active }: {
   active: boolean; // the slide currently shown
 }) {
   const { onList, toggleWatchlist } = useMovieActions(movie);
-  const meta = [movie.release_date.slice(0, 4), movie.genres.join(", "), movie.runtime_min && formatRuntime(movie.runtime_min)].filter(Boolean);
+  const meta = [releaseYear(movie.release_date), movie.genres.join(", "), movie.runtime_min && formatRuntime(movie.runtime_min)].filter(Boolean);
 
   // Netflix-style billboard clip: plays (behind the text) while this slide is the one showing.
   const slide = useRef<HTMLDivElement>(null);

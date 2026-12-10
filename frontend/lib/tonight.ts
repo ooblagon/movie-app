@@ -49,13 +49,16 @@ export function choiceOf(s: Session, movieId: number): Choice | null {
 
 // Switch a movie from one choice to another (either may be null). Undoes the old one first, so changing
 // your mind never leaves a movie both saved and dismissed. Each step is idempotent, so Undo can replay it.
-export async function applyChoice(userId: number, movieId: number, from: Choice | null, to: Choice | null) {
-  if (from === to) return;
-  if (from === "saved") await session.setOnWatchlist(movieId, false); // DELETE .../saved/:movie_id
-  if (from === "skipped") await session.setDismissed(movieId, false); // DELETE .../dismiss
-  if (from === "up" || from === "down") await session.setWatched(movieId, false); // "Haven't seen it after all": the rating goes too
+export async function applyChoice(movieId: number, from: Choice | null, to: Choice | null) {
+  if (from === to) return true;
+  // Each step resolves false if the API refused it (lib/session.ts undoes it and shows the error); stop there.
+  if (from === "saved" && !(await session.setOnWatchlist(movieId, false))) return false; // DELETE .../saved/:movie_id
+  if (from === "skipped" && !(await session.setDismissed(movieId, false))) return false; // DELETE .../dismiss
+  // "Haven't seen it after all": the rating goes too
+  if ((from === "up" || from === "down") && !(await session.setWatched(movieId, false))) return false;
 
-  if (to === "saved") await session.setOnWatchlist(movieId, true); // POST .../saved
-  if (to === "skipped") await session.setDismissed(movieId, true); // POST .../dismiss
-  if (to === "up" || to === "down") await session.rate(movieId, THUMB_STARS[to]); // PUT .../ratings/:movie_id
+  if (to === "saved") return session.setOnWatchlist(movieId, true); // POST .../saved
+  if (to === "skipped") return session.setDismissed(movieId, true); // POST .../dismiss
+  if (to === "up" || to === "down") return session.rate(movieId, THUMB_STARS[to]); // PUT .../ratings/:movie_id
+  return true;
 }

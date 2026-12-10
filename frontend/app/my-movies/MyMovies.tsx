@@ -8,6 +8,7 @@ import { Poster } from "@/components/Poster";
 import { StarRating } from "@/components/StarRating";
 import { useEffect, useState } from "react";
 import { getWatched, getWatchlist } from "@/lib/api";
+import { releaseYear } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { Movie } from "@/lib/types";
 import { useMovieActions } from "@/lib/use-movie-actions";
@@ -101,7 +102,7 @@ function WatchedRow({ movie }: { movie: Movie }) {
       </Link>
       <Link href={href} className="min-w-0 flex-1">
         <p className="truncate font-medium">
-          {movie.title} <span className="font-normal text-muted">{movie.release_date?.slice(0, 4)}</span>
+          {movie.title} <span className="font-normal text-muted">{releaseYear(movie.release_date)}</span>
         </p>
         {!rating && <p className="text-xs text-muted">{loved ? "Loved · not rated yet" : "Not rated yet"}</p>}
       </Link>

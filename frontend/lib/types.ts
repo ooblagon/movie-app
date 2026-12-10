@@ -4,7 +4,7 @@ export type Movie = {
   movie_id: number;
   tmdb_id: number | null;
   title: string;
-  release_date: string; // "2024-03-01"
+  release_date: string | null; // "2024-03-01", or null when TMDb has no date
   is_released: boolean; // out today or earlier (the backend decides, with MySQL's CURDATE())
   runtime_min: number | null;
   imdb_rating: number | null;

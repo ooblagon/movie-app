@@ -4,7 +4,7 @@ import { Star } from "lucide-react";
 import { MovieRow } from "@/components/MovieRow";
 import { Poster } from "@/components/Poster";
 import { getMovie, getSimilar } from "@/lib/api";
-import { formatDate, formatRuntime } from "@/lib/format";
+import { formatDate, formatRuntime, releaseYear } from "@/lib/format";
 import { MovieActions } from "./MovieActions";
 
 // The movie ID is read inside <Suspense> so Next.js can prefetch one shared page shell
@@ -38,7 +38,7 @@ async function MovieDetails({ params }: Pick<PageProps<"/movies/[id]">, "params"
         <div>
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
             {movie.title}{" "}
-            <span className="font-normal text-muted">{movie.release_date?.slice(0, 4)}</span>
+            <span className="font-normal text-muted">{releaseYear(movie.release_date)}</span>
           </h1>
           <p className="mt-2 text-sm text-muted">{meta.join(" · ")}</p>
 
