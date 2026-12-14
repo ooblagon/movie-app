@@ -23,7 +23,7 @@ DROP TABLE IF EXISTS dataset_meta;
 CREATE TABLE users (
     user_id     INT PRIMARY KEY AUTO_INCREMENT,
     username    VARCHAR(30) NOT NULL UNIQUE,
-    password_hash  VARCHAR(255) NOT NULL,  -- argon2id string: algorithm, settings, salt and hash
+    password_hash  VARCHAR(255) NOT NULL,  
     min_rating  DECIMAL(3,1) CHECK (min_rating BETWEEN 0 AND 10),
     taste_changed_at  DATETIME(6),  -- set by the triggers in 02_views_procs.sql, NULL = never changed
     created_at  DATETIME DEFAULT now()
@@ -128,7 +128,7 @@ CREATE TABLE user_country_pref (
     FOREIGN KEY (code) REFERENCES country (code) ON DELETE CASCADE
 );
 
--- The streaming services the user subscribes to (onboarding). Recommendations stick to these unless asked not to
+-- The streaming services the user subscribes to durring onboarding 
 CREATE TABLE user_provider_pref (
     user_id      INT,
     provider_id  INT,
@@ -137,7 +137,7 @@ CREATE TABLE user_provider_pref (
     FOREIGN KEY (provider_id) REFERENCES provider (provider_id) ON DELETE CASCADE
 );
 
--- Movies the user picked as ones they like (onboarding): liked, but not rated
+-- Movies the user picked as ones they like 
 CREATE TABLE user_movie_pref (
     user_id   INT,
     movie_id  INT,

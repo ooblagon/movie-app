@@ -16,7 +16,7 @@ import pymysql
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 
-# Parents before children, so every foreign key has a row to point at.
+
 TABLES = ["genre", "country", "dataset_meta", "movie", "movie_genre", "movie_country"]
 
 
@@ -37,11 +37,10 @@ def main():
     with conn:
         try:
             with conn.cursor() as cur:
-                # Empty the tables, children first
                 for table in reversed(TABLES):
                     cur.execute(f"DELETE FROM `{table}`")
 
-                # Load each table in batches of 5,000 rows
+                # Load each table in batches
                 for table in TABLES:
                     columns, rows = read_csv(table)
                     names = ", ".join(f"`{c}`" for c in columns)

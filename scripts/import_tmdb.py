@@ -1,14 +1,10 @@
 """
 import_tmdb.py: download movies from TMDb and save them as CSVs in data/.
-
 Run from the repo folder:
     pip install requests python-dotenv
-    python scripts/import_tmdb.py
+    python scripts/import_tmdb.py"""
 
-Needs TMDB_TOKEN (the API Read Access Token) in .env.
-Writes one file per table, data/<table>.csv.gz, with a header row of the
-exact column names from db/01_schema.sql. An empty cell means NULL.
-"""
+
 import csv
 import gzip
 import os
@@ -19,7 +15,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-# ---- Settings --------------------------------------------------------------
+#  Settings 
 POPULAR_COUNT = 2000     # released movies, most popular first
 UPCOMING_COUNT = 200     # unreleased movies, for the Upcoming list
 MIN_VOTES = 200          # released movies need this many votes (well-known only)
@@ -37,7 +33,6 @@ session = requests.Session()
 session.headers["Authorization"] = f"Bearer {TOKEN}"
 
 
-# ---- Talking to TMDb -------------------------------------------------------
 _last_call = 0.0
 
 def get(path, **params):
@@ -60,10 +55,7 @@ def get(path, **params):
     raise RuntimeError(f"TMDb kept failing for {path}")
 
 
-# ---- Cleaning: what to store -----------------------------------------------
-# The database stores one value per column, so the import decides which image,
-# clip and date to keep. Showing them (URLs, sizes, fallbacks, playback) is the
-# frontend's job.
+# Cleaning:
 
 def blank_to_none(value):
     """TMDb uses "" for missing text and 0 for missing runtime. Store NULL instead."""
@@ -76,7 +68,7 @@ def by_votes(images):
 
 
 def pick_backdrop(m):
-    """A backdrop with no words on it, since the frontend puts the title logo on top."""
+    """A backdrop with no words"""
     default = m.get("backdrop_path")
     clean = [b for b in m.get("images", {}).get("backdrops", [])
              if b.get("iso_639_1") in (None, "xx")]          # no language = no text
@@ -115,9 +107,9 @@ def pick_release_date(m):
     return blank_to_none(m.get("release_date"))
 
 
-# ---- Step 1: genres and countries ------------------------------------------
+# Step 1: genres and countries 
 def load_genres():
-    """18 genres: "Science Fiction" stored as "Sci-fi", "TV Movie" left out (CLAUDE.md)."""
+    """18 genres: "Science Fiction" stored as "Sci-fi", "TV Movie" left out ."""
     rows = []
     for g in get("/genre/movie/list", language="en")["genres"]:
         if g["name"] == "TV Movie":
@@ -132,7 +124,7 @@ def load_countries():
             for c in get("/configuration/countries", language="en-US")]
 
 
-# ---- Step 2: the list of movies --------------------------------------------
+# list of movies 
 def discover(count, **filters):
     """Movie ids from TMDb's discover search, most popular first, 20 per page."""
     ids, page = [], 1
@@ -148,14 +140,14 @@ def discover(count, **filters):
     return ids[:count]
 
 
-# ---- Step 3: details for one movie -----------------------------------------
+#  details for one movie -----------------------------------------
 def movie_details(movie_id):
     return get(f"/movie/{movie_id}", language="en-US",
                append_to_response="images,videos,release_dates",
                include_image_language="en,null")
 
 
-# ---- Step 4: saving --------------------------------------------------------
+# Step 4: saving 
 def save_csv(table, columns, rows):
     path = DATA / f"{table}.csv.gz"
     with gzip.open(path, "wt", newline="", encoding="utf-8") as f:
@@ -214,10 +206,10 @@ def main():
             "video_key": pick_video(m),
             "adult": 1 if m.get("adult") else 0,
             "imdb_id": imdb_id,
-            # imdb_rating, age_rating, awards stay empty until OMDb enrichment
+           
         })
 
-        # One row per (movie, genre). All genres are stored; the frontend decides how many to show.
+        # One row per (movie, genre). All genres are store
         for g in m.get("genres", []):
             if g["id"] in genre_ids:
                 movie_genres.append({"movie_id": m["id"], "genre_id": g["id"]})
